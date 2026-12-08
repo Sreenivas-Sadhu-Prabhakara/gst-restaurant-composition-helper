@@ -1,0 +1,45 @@
+/* GST Restaurant & Composition Helper — the few pieces the shared kit lacks. */
+
+.tabs { margin: 18px 0; }
+.panel { margin-bottom: 22px; }
+.panel .cols { padding: 0 0 22px; }
+.panel h3.sub, .card h3.sub { margin: 24px 0 6px; font-size: .98rem; }
+p.hint { font-size: .85rem; color: var(--ink-3); max-width: 72ch; margin: 0 0 12px; }
+.empty { font-size: .9rem; color: var(--ink-3); }
+
+.flash { font-size: .88rem; border-radius: 8px; padding: 10px 14px; margin: 0 0 16px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); }
+.flash[data-level="bad"] { border-left: 3px solid var(--bad); color: var(--bad); }
+.flash[data-level="ok"] { border-left: 3px solid var(--ok); color: var(--ok); }
+
+.row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 640px) { .row3, .row2 { grid-template-columns: 1fr; } }
+
+input[type=date], input[type=month], input[type=file] {
+  width: 100%; font: inherit; font-size: .95rem; padding: 10px 12px; border-radius: 9px;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink);
+}
+label.check { display: flex; gap: 8px; align-items: baseline; font-size: .9rem; color: var(--ink-2); margin: 0 0 10px; }
+.btn { display: inline-block; text-align: center; }
+a.btn:hover { text-decoration: none; }
+
+.tablewrap { overflow-x: auto; margin-top: 16px; }
+.breakdown td button { font: inherit; font-size: .78rem; cursor: pointer; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); margin-left: 4px; }
+
+ul.basis { padding-left: 18px; margin: 10px 0; }
+ul.basis li { font-size: .88rem; color: var(--ink-2); margin: 6px 0; }
+ul.basis .rule { font-family: var(--mono); font-size: .74rem; color: var(--tool-text); display: block; }
+
+.warn { font-size: .86rem; color: var(--ink-2); border: 1px solid var(--line); border-left: 3px solid var(--warn);
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--surface-2); }
+.verdict-yes { color: var(--ok); }
+.verdict-no { color: var(--bad); }
+.mark { font-family: var(--mono); font-weight: 700; }
+.mark.pass { color: var(--ok); }
+.mark.fail { color: var(--bad); }
+.mark.advice { color: var(--warn); }
+
+/* the full path is under Data & settings; on a phone it would push the topbar apart */
+#data-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+@media (max-width: 640px) { #data-file { display: none; } }

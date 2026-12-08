@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'; connect-src 'self'">
+<meta name="robots" content="noindex, nofollow">
+<title>GST Restaurant &amp; Composition Helper · Open MSME</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script src="assets/theme-init.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/accent.css">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <span class="brand"><span class="dot"></span> Restaurant GST <span class="tag">Open MSME</span></span>
+    <span class="sp"></span>
+    <span class="tag" id="data-file" title="Where your register is stored"></span>
+    <button class="themer" type="button" data-themer>Theme</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="eyebrow">Food &amp; F&amp;B · India</p>
+    <h1>GST for restaurants, dhabas and cloud kitchens, worked out</h1>
+    <p class="lede">Which rate you charge, whether composition is open to you, what you owe this month, and the figures to carry into GSTR-1, GSTR-3B or CMP-08.</p>
+    <div class="who">
+      <span class="pill">Restaurants, dhabas, eateries, caterers, cloud kitchens</span>
+      <span class="pill reg">CGST Act 2017 ss. 9(5), 10 · Notfn 11/2017-CT(R)</span>
+      <span class="pill">Runs on your machine</span>
+    </div>
+  </section>
+
+  <nav class="tabs seg" aria-label="Sections">
+    <button type="button" data-tab="treatment" aria-pressed="true">Your GST treatment</button>
+    <button type="button" data-tab="sales" aria-pressed="false">Sales register</button>
+    <button type="button" data-tab="summary" aria-pressed="false">Monthly return</button>
+    <button type="button" data-tab="bill" aria-pressed="false">Check a bill</button>
+    <button type="button" data-tab="data" aria-pressed="false">Data &amp; settings</button>
+  </nav>
+
+  <p class="flash" id="flash" role="status" aria-live="polite" hidden></p>
+
+  <!-- ───────── treatment ───────── -->
+  <section class="panel" id="panel-treatment">
+    <div class="cols calc">
+      <section class="card">
+        <h2>About the business</h2>
+        <form id="business-form" novalidate>
+          <div class="field"><label for="b-name">Business name</label><input type="text" id="b-name" autocomplete="organization"></div>
+          <div class="field"><label for="b-gstin">GSTIN <span class="hint">optional; shape and check character are verified offline</span></label><input type="text" id="b-gstin" maxlength="15" spellcheck="false"></div>
+          <div class="field"><label for="b-kind">What kind of business</label>
+            <select id="b-kind">
+              <option value="standalone">Restaurant, dhaba, eatery, café or takeaway</option>
+              <option value="cloud-kitchen">Cloud kitchen (delivery only)</option>
+              <option value="hotel-restaurant">Restaurant inside a hotel that lets rooms</option>
+              <option value="outdoor-catering">Outdoor catering</option>
+            </select>
+          </div>
+          <div class="field"><label for="b-scheme">How you are registered</label>
+            <select id="b-scheme">
+              <option value="regular">Regular scheme (tax invoice)</option>
+              <option value="composition">Composition scheme (bill of supply)</option>
+            </select>
+          </div>
+          <div class="hotel-only">
+            <div class="field"><label for="b-unit">Highest value of any room per day, last financial year <span class="hint">the specified-premises test</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="b-unit" inputmode="decimal"></div></div>
+            <label class="check"><input type="checkbox" id="b-declared"> The hotel has declared itself specified premises for this year</label>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="b-prev">Turnover last financial year <span class="hint">all India, same PAN</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="b-prev" inputmode="decimal"></div></div>
+            <div class="field"><label for="b-other">Of which, other services <span class="hint">room rent, hall hire</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="b-other" inputmode="decimal"></div></div>
+          </div>
+          <label class="check"><input type="checkbox" id="b-aggregator"> We sell through Swiggy, Zomato or another e-commerce operator</label>
+          <label class="check"><input type="checkbox" id="b-liquor"> We serve alcoholic drinks</label>
+          <label class="check"><input type="checkbox" id="b-inter"> We supply customers in another State</label>
+          <div class="btnrow"><button class="btn primary" type="submit">Work it out</button></div>
+        </form>
+      </section>
+      <section class="card sticky" aria-live="polite">
+        <h2>How you charge and file</h2>
+        <div id="treatment-out"></div>
+      </section>
+    </div>
+    <section class="card">
+      <h2>Is composition open to you?</h2>
+      <div id="eligibility-out"></div>
+    </section>
+  </section>
+
+  <!-- ───────── sales ───────── -->
+  <section class="card panel" id="panel-sales" hidden>
+    <h2>Sales register</h2>
+    <p class="hint">One line per day per channel from your billing machine is enough — or one line per invoice for a business customer who gives you a GSTIN. Aggregator sales go in from the operator's statement.</p>
+    <form id="sale-form" novalidate>
+      <input type="hidden" id="s-id">
+      <div class="row3">
+        <div class="field"><label for="s-date">Date</label><input type="date" id="s-date" required></div>
+        <div class="field"><label for="s-channel">Channel</label>
+          <select id="s-channel">
+            <option value="dine-in">Dine-in</option>
+            <option value="takeaway">Takeaway</option>
+            <option value="own-delivery">Own delivery</option>
+            <option value="aggregator">Aggregator (Swiggy, Zomato…)</option>
+            <option value="catering">Catering</option>
+          </select>
+        </div>
+        <div class="field"><label for="s-category">What was sold</label>
+          <select id="s-category">
+            <option value="food">Food and soft drinks</option>
+            <option value="liquor">Alcoholic drinks (outside GST)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row3">
+        <div class="field"><label for="s-amount">Amount</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="s-amount" inputmode="decimal" required></div></div>
+        <div class="field"><label for="s-inclusive">The amount</label>
+          <select id="s-inclusive">
+            <option value="no">is before GST</option>
+            <option value="yes">already includes GST</option>
+          </select>
+        </div>
+        <div class="field"><label for="s-recipient">Customer GSTIN <span class="hint">B2B only</span></label><input type="text" id="s-recipient" maxlength="15" spellcheck="false"></div>
+      </div>
+      <div class="row3 agg-only">
+        <div class="field"><label for="s-agg">Operator</label><input type="text" id="s-agg" list="agg-list"><datalist id="agg-list"><option value="Swiggy"><option value="Zomato"></datalist></div>
+        <div class="field"><label for="s-agg-gstin">Operator GSTIN <span class="hint">from its statement</span></label><input type="text" id="s-agg-gstin" maxlength="15" spellcheck="false"></div>
+        <div></div>
+      </div>
+      <div class="field"><label for="s-note">Note</label><input type="text" id="s-note"></div>
+      <div class="btnrow">
+        <button class="btn primary" type="submit" id="s-save">Add to register</button>
+        <button class="btn ghost" type="button" id="s-cancel" hidden>Cancel edit</button>
+      </div>
+    </form>
+    <div class="tablewrap">
+      <table class="breakdown" id="sales-table">
+        <thead><tr><th>Date</th><th>Channel</th><th>What</th><th class="num">Amount</th><th>GST in it?</th><th>Party</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="empty" id="sales-empty">No sales recorded yet.</p>
+  </section>
+
+  <!-- ───────── summary ───────── -->
+  <section class="card panel" id="panel-summary" hidden>
+    <h2>Monthly return</h2>
+    <div class="row2">
+      <div class="field"><label for="m-month">Month <span class="hint">a composition business gets the whole quarter</span></label><input type="month" id="m-month"></div>
+      <div class="field"><label>&nbsp;</label><a class="btn ghost" id="m-csv" href="api/summary.csv" download>Download as CSV</a></div>
+    </div>
+    <div id="summary-out"></div>
+    <h3 class="sub">Input tax credit for this month</h3>
+    <p class="hint">Only counts at the specified-premises rate. Enter what your GSTR-2B and books allow, including anything carried forward. At 5% the tool ignores it, because that rate is conditional on taking no credit.</p>
+    <form id="itc-form" novalidate>
+      <div class="row3">
+        <div class="field"><label for="i-cgst">CGST</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="i-cgst" inputmode="decimal"></div></div>
+        <div class="field"><label for="i-sgst">SGST</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="i-sgst" inputmode="decimal"></div></div>
+        <div class="field"><label for="i-igst">IGST</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="i-igst" inputmode="decimal"></div></div>
+      </div>
+      <div class="btnrow">
+        <button class="btn primary" type="submit">Save credit</button>
+        <button class="btn ghost" type="button" id="i-clear">Clear this month's credit</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ───────── bill ───────── -->
+  <section class="panel" id="panel-bill" hidden>
+    <div class="cols calc">
+      <section class="card">
+        <h2>Check a customer bill</h2>
+        <p class="hint">Type in what a bill shows. The tool recomputes the GST under your treatment and says whether it was right.</p>
+        <form id="bill-form" novalidate>
+          <div class="row2">
+            <div class="field"><label for="c-food">Food and soft drinks</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="c-food" inputmode="decimal"></div></div>
+            <div class="field"><label for="c-service">Service charge</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="c-service" inputmode="decimal"></div></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="c-discount">Discount before tax</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="c-discount" inputmode="decimal"></div></div>
+            <div class="field"><label for="c-liquor">Alcoholic drinks</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="c-liquor" inputmode="decimal"></div></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="c-cgst">CGST charged</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="c-cgst" inputmode="decimal"></div></div>
+            <div class="field"><label for="c-sgst">SGST charged</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="c-sgst" inputmode="decimal"></div></div>
+          </div>
+          <div class="btnrow"><button class="btn primary" type="submit">Check the bill</button></div>
+        </form>
+      </section>
+      <section class="card sticky" aria-live="polite">
+        <h2>Verdict</h2>
+        <div id="bill-out"><p class="empty">Fill in a bill to check it.</p></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ───────── data ───────── -->
+  <section class="card panel" id="panel-data" hidden>
+    <h2>Rates, thresholds and due days</h2>
+    <p class="hint">These change by notification. Every figure is yours to correct — check current rules on the GST portal or with your tax adviser, and the arithmetic follows what you set.</p>
+    <form id="params-form" novalidate>
+      <div class="row3">
+        <div class="field"><label for="p-std">Restaurant rate <span class="hint">%, no ITC</span></label><input type="text" id="p-std" inputmode="decimal"></div>
+        <div class="field"><label for="p-spec">Specified-premises rate <span class="hint">%, with ITC</span></label><input type="text" id="p-spec" inputmode="decimal"></div>
+        <div class="field"><label for="p-comp">Composition rate <span class="hint">% of turnover</span></label><input type="text" id="p-comp" inputmode="decimal"></div>
+      </div>
+      <div class="row3">
+        <div class="field"><label for="p-cthr">Composition threshold</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-cthr" inputmode="decimal"></div></div>
+        <div class="field"><label for="p-rthr">Registration threshold</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-rthr" inputmode="decimal"></div></div>
+        <div class="field"><label for="p-unit">Specified-premises room value <span class="hint">per day</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-unit" inputmode="decimal"></div></div>
+      </div>
+      <div class="row3">
+        <div class="field"><label for="p-opct">Other services, % of last year</label><input type="text" id="p-opct" inputmode="numeric"></div>
+        <div class="field"><label for="p-ofloor">Other services floor</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-ofloor" inputmode="decimal"></div></div>
+        <div></div>
+      </div>
+      <div class="row3">
+        <div class="field"><label for="p-g1">GSTR-1 due day</label><input type="text" id="p-g1" inputmode="numeric"></div>
+        <div class="field"><label for="p-g3">GSTR-3B due day</label><input type="text" id="p-g3" inputmode="numeric"></div>
+        <div class="field"><label for="p-c8">CMP-08 due day</label><input type="text" id="p-c8" inputmode="numeric"></div>
+      </div>
+      <div class="btnrow">
+        <button class="btn primary" type="submit">Save figures</button>
+        <button class="btn ghost" type="button" id="p-reset">Back to the shipped defaults</button>
+      </div>
+    </form>
+
+    <h3 class="sub">Export and import the sales register</h3>
+    <p class="hint">Columns: date, channel, category, amount, tax_inclusive, aggregator, aggregator_gstin, recipient_gstin, note. Only date and amount are required. A bad line is skipped and named.</p>
+    <div class="btnrow"><a class="btn ghost" href="api/sales.csv" download="sales-register.csv">Download the register</a></div>
+    <div class="row2">
+      <div class="field"><label for="import-file">Import a CSV</label><input type="file" id="import-file" accept=".csv,text/csv"></div>
+      <div class="field"><label for="import-mode">How to import</label>
+        <select id="import-mode"><option value="merge">Add to what is already here</option><option value="replace">Replace every sale</option></select>
+      </div>
+    </div>
+    <div class="btnrow"><button class="btn primary" type="button" id="import-run">Import</button></div>
+    <div id="import-report"></div>
+
+    <h3 class="sub">Where your data lives</h3>
+    <p class="hint">One JSON file, readable only by your user account. Back it up by copying it. This tool makes no network request of any kind and files nothing on the GST portal.</p>
+    <pre id="data-file-full"></pre>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>Open MSME · free tools for small businesses · MIT licensed</span>
+    <span>Not tax advice. Confirm rates and dates on the GST portal.</span>
+  </div>
+</footer>
+
+<script src="assets/ui.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

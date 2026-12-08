@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'">
+<title>GST Restaurant &amp; Composition Helper · Open MSME</title>
+<meta name="description" content="A free, single-binary tool for Indian restaurants, dhabas, caterers and cloud kitchens: the right GST rate (5% without credit, 18% with it in specified premises, or composition), composition eligibility, monthly liability with Swiggy and Zomato sales handled under section 9(5), and GSTR-1, GSTR-3B or CMP-08 figures.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script src="assets/theme-init.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/accent.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <span class="brand"><span class="dot"></span> Restaurant GST <span class="tag">Open MSME</span></span>
+    <span class="sp"></span>
+    <a class="home" href="https://sreenivas-sadhu-prabhakara.github.io/openmsme/">All tools</a>
+    <button class="themer" type="button" data-themer>Theme</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="eyebrow">Food &amp; F&amp;B · India</p>
+    <h1>GST for restaurants, dhabas and cloud kitchens, worked out</h1>
+    <p class="lede">Restaurant GST trips people up in three places: a 5% rate that comes with no input tax credit, an 18% rate that applies only inside certain hotels, and Swiggy and Zomato paying the tax on their own orders. Then there is a composition scheme at the same 5%, which works differently again. This tool tells you which treatment applies to you, checks whether composition is open to you, works out what you owe each month, and gives you the figures for your return.</p>
+    <div class="who">
+      <span class="pill">Restaurants, dhabas, eateries, caterers, cloud kitchens</span>
+      <span class="pill reg">CGST Act 2017 ss. 9(5), 10 · Notfn 11/2017-CT(R)</span>
+      <span class="pill">One binary, runs on your own machine</span>
+    </div>
+  </section>
+
+  <div class="prose">
+
+    <h2>What it does</h2>
+    <ul>
+      <li><strong>Finds your treatment.</strong> You describe the business: a standalone restaurant, a cloud kitchen, a restaurant inside a hotel, or outdoor catering, registered under the regular scheme or under composition. The tool then tells you the rate, whether you may claim input tax credit, whether you issue a tax invoice or a bill of supply, and the rule behind each answer. Air-conditioning no longer changes the rate. Since 15 November 2017 an AC restaurant outside specified premises charges the same 5% as a non-AC one, and the tool says so because many owners still think otherwise.</li>
+      <li><strong>Checks composition eligibility.</strong> It tests last year's turnover against the threshold and this year's turnover so far (taken from your sales register). It also checks for liquor (a non-GST supply), inter-State supplies and other services such as room rent beyond the permitted share. Each condition gets a tick or a cross and cites its section.</li>
+      <li><strong>Compares the two schemes honestly.</strong> On the same takings, regular 5% means the tax is already inside what the customer pays (5/105 of it). Composition 5% is charged on the whole amount and comes out of your margin. At the same rate, composition costs slightly <em>more</em> tax. What it saves is paperwork: you file fewer returns.</li>
+      <li><strong>Works out the month.</strong> A sales register of day totals by channel goes in. Out come the CGST and SGST you owe, with aggregator sales kept separate (the operator pays the tax on them), liquor shown as non-GST, sales to GST-registered customers grouped by their GSTIN, and input tax credit set off at the 18% rate in the order the rules require. A composition business gets the whole quarter for CMP-08.</li>
+      <li><strong>Checks a customer bill.</strong> Type in a bill and the tool says whether it was overcharged, undercharged or correct. It also catches a composition business charging GST, which it must not do.</li>
+    </ul>
+
+    <h2>Worked example</h2>
+    <p>A standalone restaurant on the regular scheme that sells through Swiggy and serves beer. Its November register:</p>
+    <pre>2026-11-01  dine-in     food     ₹42,000  before GST
+2026-11-01  dine-in     liquor   ₹15,000  (outside GST)
+2026-11-02  takeaway    food     ₹10,500  GST included
+2026-11-03  aggregator  Swiggy   ₹20,000  before GST
+2026-11-10  catering    food     ₹50,000  before GST, customer GSTIN 29ABCDE1234F1ZW</pre>
+    <p>The tool turns it into:</p>
+    <pre>GSTR-1   4A  B2B             ₹50,000.00   CGST ₹1,250.00   SGST ₹1,250.00
+GSTR-1   7   B2C others      ₹52,000.00   CGST ₹1,300.00   SGST ₹1,300.00
+GSTR-1   8   non-GST         ₹15,000.00
+GSTR-1   14  through ECO     ₹20,000.00   (Swiggy pays the tax, s. 9(5))
+GSTR-3B  3.1(a)              ₹1,02,000.00 CGST ₹2,550.00   SGST ₹2,550.00
+GSTR-3B  3.1(e) non-GST      ₹15,000.00
+GSTR-3B  3.1.1(ii)           ₹20,000.00
+GSTR-3B  6.1 cash                         CGST ₹2,550.00   SGST ₹2,550.00
+due      GSTR-1 2026-12-11 · GSTR-3B 2026-12-20  (default days, check current rules)</pre>
+    <p>The takeaway ₹10,500 already included tax, so ₹10,000 is the taxable value and ₹500 is tax. The ₹20,000 through Swiggy is reported but carries no tax from the restaurant. Input tax credit typed in for this month is ignored, with a warning, because the 5% rate is given only on condition that no credit is taken.</p>
+
+    <h2>The rules it implements</h2>
+    <h3>Restaurant service rates</h3>
+    <p><strong>Notification No. 11/2017-Central Tax (Rate)</strong>, as amended, sets the rates. Restaurant service other than in specified premises, which covers dine-in, takeaway, the restaurant's own delivery and cloud kitchens, is charged at 5% on condition that no input tax credit is taken. Restaurant service in <em>specified premises</em> is charged at 18% with credit. From 1 April 2025, specified premises are hotel premises where the value of supply of any unit of accommodation exceeded ₹7,500 per day in the preceding financial year, or premises the hotel has declared as specified. Outdoor catering outside specified premises is also 5% without credit. Every rate and the ₹7,500 test are editable: check current rules.</p>
+    <h3>E-commerce operators: CGST Act s. 9(5)</h3>
+    <p>From 1 January 2022, an e-commerce operator such as Swiggy or Zomato pays the GST on restaurant service supplied through it. The restaurant reports those sales and does not pay tax on them again. The sales still count towards the restaurant's aggregate turnover.</p>
+    <h3>The composition scheme: CGST Act s. 10</h3>
+    <ul>
+      <li><strong>s. 10(1)(b) and CGST Rules r. 7:</strong> a supplier of restaurant service may pay 5% of turnover (2.5% CGST + 2.5% SGST) if last year's aggregate turnover did not exceed ₹1.5 crore. The threshold is lower in some special category States, so check current rules.</li>
+      <li><strong>s. 10(1), second proviso:</strong> other services are allowed up to 10% of last year's turnover in the State or ₹5 lakh, whichever is higher.</li>
+      <li><strong>s. 10(2)(b), (c):</strong> composition is barred for a business that makes supplies outside GST (alcoholic liquor) or makes inter-State outward supplies.</li>
+      <li><strong>s. 10(3):</strong> the option lapses from the day turnover crosses the threshold during the year.</li>
+      <li><strong>s. 10(4):</strong> a composition business may not collect tax from customers or claim input tax credit. It issues a bill of supply.</li>
+    </ul>
+    <h3>Liquor: CGST Act s. 9(1)</h3>
+    <p>Alcoholic liquor for human consumption is outside GST. The tool keeps it out of the tax and reports it as a non-GST supply. State excise and VAT are not computed.</p>
+    <h3>Using input tax credit: CGST Act s. 49(5) and CGST Rules r. 88A</h3>
+    <p>At the 18% rate, IGST credit is used first, and it goes to whichever of CGST or SGST your own credit cannot cover. CGST credit is never used against SGST, and SGST credit is never used against CGST. Whatever credit is left over is shown as carried forward.</p>
+
+    <h2>Install &amp; run</h2>
+    <p>One binary, nothing outside the Go standard library. With Go 1.25 or later:</p>
+    <pre>git clone https://github.com/Sreenivas-Sadhu-Prabhakara/gst-restaurant-composition-helper
+cd gst-restaurant-composition-helper
+go build -o gst-restaurant-composition-helper .
+./gst-restaurant-composition-helper            # then open http://127.0.0.1:8080/
+
+# another port or data file
+./gst-restaurant-composition-helper -addr 127.0.0.1:8137 -data ~/gst.json
+
+# the tests
+go test ./...</pre>
+    <p>It listens on the loopback address only, so nothing on your network can reach it unless you change <code>-addr</code> yourself.</p>
+
+    <h2>What it stores</h2>
+    <p>One JSON file at the <code>-data</code> path, which only your user account can read. It is written atomically, so an interrupted save cannot corrupt it. The tool makes <strong>no outbound network call</strong>: no account, no telemetry and no connection to the GST portal. You copy the figures into the portal yourself.</p>
+
+    <div class="featgrid">
+      <div class="feat"><h3>The right rate</h3><p>5% without credit, 18% with it in specified premises, or composition. Each answer comes with the rule behind it.</p></div>
+      <div class="feat"><h3>Composition check</h3><p>Turnover, liquor, inter-State supplies and other services are all tested, and each condition cites its section.</p></div>
+      <div class="feat"><h3>Aggregator sales</h3><p>Swiggy and Zomato orders are reported under s. 9(5) and never taxed twice.</p></div>
+      <div class="feat"><h3>Return figures</h3><p>Figures for GSTR-1, GSTR-3B or CMP-08, with detail by GSTIN, due dates, and a CSV download.</p></div>
+      <div class="feat"><h3>Bill checker</h3><p>Catches 18% charged on a 5% restaurant, and catches a composition business charging any GST at all.</p></div>
+      <div class="feat"><h3>Spreadsheet in and out</h3><p>Import day totals from your billing machine as a CSV. A bad line is skipped and named, not refused.</p></div>
+    </div>
+
+    <h2>Scope and accuracy</h2>
+    <div class="note">
+      <p>This is a planning aid, not tax advice, and it files nothing. Rates, thresholds and due dates change by notification. Every one of them is editable in the tool and labelled "check current rules". Form table numbers follow the forms as we understand them, so check them against the current form before you copy a figure.</p>
+      <p>Not covered: IGST and inter-State supplies, reverse-charge liabilities (such as rent), State excise or VAT on liquor, ice-cream parlours and other special cases, credit notes, e-invoicing, QRMP quarterly filing, GSTR-4 and the annual return, and running ledgers across months (you type in any credit carried forward). Whether a composition restaurant may sell through an aggregator is shown as a caution to confirm with your adviser, not a ruling.</p>
+    </div>
+
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>Open MSME · free tools for small businesses · MIT licensed</span>
+    <span><a href="https://sreenivas-sadhu-prabhakara.github.io/openmsme/">All tools</a></span>
+  </div>
+</footer>
+
+<script src="assets/ui.js"></script>
+</body>
+</html>

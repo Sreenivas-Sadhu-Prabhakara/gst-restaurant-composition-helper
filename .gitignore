@@ -1,0 +1,15 @@
+# the built binary
+/gst-restaurant-composition-helper
+/gst-restaurant-composition-helper.exe
+
+# the sales register — the owner's own figures, never commit them
+*-data.json
+*-data.json.tmp-*
+*.csv
+
+# editor and OS litter
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/

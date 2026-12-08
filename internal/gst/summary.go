@@ -1,0 +1,304 @@
+package gst
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Tax is a value and the CGST and SGST on it.
+type Tax struct {
+	Value Paise `json:"value"`
+	CGST  Paise `json:"cgst"`
+	SGST  Paise `json:"sgst"`
+}
+
+func (t *Tax) add(o Tax) { t.Value += o.Value; t.CGST += o.CGST; t.SGST += o.SGST }
+
+// B2BRow is the taxable sales to one registered customer.
+type B2BRow struct {
+	GSTIN    string `json:"gstin"`
+	Invoices int    `json:"invoices"`
+	Tax
+}
+
+// ECORow is the sales through one e-commerce operator, on which the operator
+// pays the tax.
+type ECORow struct {
+	Operator string `json:"operator"`
+	GSTIN    string `json:"gstin"`
+	Entries  int    `json:"entries"`
+	Value    Paise  `json:"value"`
+}
+
+// Credit is input tax credit by head.
+type Credit struct {
+	CGST Paise `json:"cgst"`
+	SGST Paise `json:"sgst"`
+	IGST Paise `json:"igst"`
+}
+
+// ReturnRow is one figure to carry into a return.
+type ReturnRow struct {
+	Form  string `json:"form"`
+	Table string `json:"table"`
+	What  string `json:"what"`
+	Tax
+}
+
+// Due is one filing and its default due date.
+type Due struct {
+	Form string `json:"form"`
+	Date string `json:"date"`
+	What string `json:"what"`
+}
+
+// Summary is a filing period worked out: the liability and the figures for
+// the returns.
+type Summary struct {
+	Period    string    `json:"period"` // "2026-11" or "2026-10 to 2026-12"
+	From      string    `json:"from"`
+	To        string    `json:"to"`
+	Treatment Treatment `json:"treatment"`
+	Entries   int       `json:"entries"`
+
+	B2C         Tax         `json:"b2c"`
+	B2B         []B2BRow    `json:"b2b"`
+	ECO         []ECORow    `json:"eco"`
+	ECOTotal    Paise       `json:"ecoTotal"`
+	NonGST      Paise       `json:"nonGst"`
+	Composition Tax         `json:"composition"` // turnover and composition tax
+	Output      Tax         `json:"output"`      // all tax this business owes for the period
+	CreditTaken Credit      `json:"creditTaken"` // ITC entered for the period
+	CreditUsed  Credit      `json:"creditUsed"`
+	CreditLeft  Credit      `json:"creditLeft"`
+	Cash        Tax         `json:"cash"` // to pay in cash (Value unused)
+	Returns     []ReturnRow `json:"returns"`
+	Dues        []Due       `json:"dues"`
+	Warnings    []string    `json:"warnings"`
+}
+
+// PeriodFor is the filing period that contains month: the month itself for a
+// regular taxpayer, the quarter for a composition one.
+func PeriodFor(scheme Scheme, month time.Time) (from, to time.Time) {
+	from = time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if scheme == Composition {
+		from = time.Date(month.Year(), ((month.Month()-1)/3)*3+1, 1, 0, 0, 0, 0, time.UTC)
+		return from, from.AddDate(0, 3, -1)
+	}
+	return from, from.AddDate(0, 1, -1)
+}
+
+// Summarise works out the period containing month.
+func (r *Register) Summarise(month time.Time) Summary {
+	t := Determine(r.Business, r.Params)
+	from, to := PeriodFor(t.Scheme, month)
+	s := Summary{
+		From: from.Format(time.DateOnly), To: to.Format(time.DateOnly), Treatment: t,
+		B2B: []B2BRow{}, ECO: []ECORow{}, Returns: []ReturnRow{}, Dues: []Due{}, Warnings: []string{},
+	}
+	s.Period = from.Format("2006-01")
+	if t.Scheme == Composition {
+		s.Period += " to " + to.Format("2006-01")
+	}
+	half := t.RateBps / 2
+
+	b2b := map[string]*B2BRow{}
+	eco := map[string]*ECORow{}
+	liquorSeen := false
+	for _, sale := range r.Sales {
+		day, err := ParseDay(sale.Date)
+		if err != nil || day.Before(from) || day.After(to) {
+			continue
+		}
+		s.Entries++
+		value := valueOf(sale, t)
+		switch {
+		case sale.Category == Liquor:
+			s.NonGST += value
+			liquorSeen = true
+		case sale.Channel == Aggregator:
+			key := sale.Aggregator + "\x00" + sale.AggregatorGSTIN
+			row := eco[key]
+			if row == nil {
+				row = &ECORow{Operator: sale.Aggregator, GSTIN: sale.AggregatorGSTIN}
+				eco[key] = row
+			}
+			row.Entries++
+			row.Value += value
+			s.ECOTotal += value
+		case t.Scheme == Composition:
+			s.Composition.Value += value
+		default:
+			line := lineTax(sale, value, half, t.RateBps)
+			if sale.RecipientGSTIN == "" {
+				s.B2C.add(line)
+				continue
+			}
+			row := b2b[sale.RecipientGSTIN]
+			if row == nil {
+				row = &B2BRow{GSTIN: sale.RecipientGSTIN}
+				b2b[sale.RecipientGSTIN] = row
+			}
+			row.Invoices++
+			row.add(line)
+		}
+	}
+	for _, row := range b2b {
+		s.B2B = append(s.B2B, *row)
+	}
+	slices.SortFunc(s.B2B, func(a, b B2BRow) int { return strings.Compare(a.GSTIN, b.GSTIN) })
+	for _, row := range eco {
+		s.ECO = append(s.ECO, *row)
+	}
+	slices.SortFunc(s.ECO, func(a, b ECORow) int { return strings.Compare(a.Operator+a.GSTIN, b.Operator+b.GSTIN) })
+
+	if t.Scheme == Composition {
+		c := TaxAt(s.Composition.Value, half)
+		s.Composition.CGST, s.Composition.SGST = c, c
+		s.Output = s.Composition
+		s.Cash = s.Composition
+		s.Cash.Value = 0
+		if liquorSeen {
+			s.Warnings = append(s.Warnings, "Liquor sales are recorded in this quarter. A business making supplies outside GST cannot be under composition (CGST Act s. 10(2)(b)).")
+		}
+		if len(s.ECO) > 0 {
+			s.Warnings = append(s.Warnings, "Aggregator sales are left out of composition turnover because the operator pays the tax on them under s. 9(5). Confirm this treatment with your tax adviser.")
+		}
+		if len(r.itcIn(from, to)) > 0 {
+			s.Warnings = append(s.Warnings, "Input tax credit is recorded for this quarter, but a composition taxpayer cannot claim it (CGST Act s. 10(4)). It is ignored.")
+		}
+	} else {
+		s.Output = s.B2C
+		for _, row := range s.B2B {
+			s.Output.add(row.Tax)
+		}
+		for _, e := range r.itcIn(from, to) {
+			s.CreditTaken.CGST += e.CGST
+			s.CreditTaken.SGST += e.SGST
+			s.CreditTaken.IGST += e.IGST
+		}
+		if t.ITC {
+			s.CreditUsed, s.CreditLeft, s.Cash = SetOff(s.Output, s.CreditTaken)
+		} else {
+			s.Cash = s.Output
+			s.Cash.Value = 0
+			if s.CreditTaken != (Credit{}) {
+				s.Warnings = append(s.Warnings, fmt.Sprintf("Input tax credit is recorded for this month, but restaurant service at %s is taxed on condition that no credit is taken. It is ignored — do not claim it in GSTR-3B.", pct(t.RateBps)))
+			}
+		}
+	}
+	if s.Entries == 0 {
+		s.Warnings = append(s.Warnings, "No sales are recorded for this period. A nil return still has to be filed.")
+	}
+	s.Returns = returnRows(s)
+	s.Dues = dues(t.Scheme, to, r.Params)
+	return s
+}
+
+// lineTax is the taxable value and CGST and SGST of one sale. An exclusive
+// amount is taxed head by head at half the rate, as a bill shows it; an
+// inclusive one has its tax backed out and split, so the parts add back to
+// what the customer paid.
+func lineTax(sale Sale, value Paise, halfBps, rateBps int) Tax {
+	if sale.TaxInclusive {
+		_, tax := BackOut(sale.Amount, rateBps)
+		c, sg := Halves(tax)
+		return Tax{Value: value, CGST: c, SGST: sg}
+	}
+	h := TaxAt(value, halfBps)
+	return Tax{Value: value, CGST: h, SGST: h}
+}
+
+func (r *Register) itcIn(from, to time.Time) []ITCEntry {
+	var out []ITCEntry
+	for _, e := range r.ITC {
+		m, err := ParseMonth(e.Month)
+		if err == nil && !m.Before(from) && !m.After(to) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// SetOff uses input tax credit against CGST and SGST output tax and returns
+// what was used, what is left to carry forward, and the cash still to pay.
+//
+// IGST credit goes first, as CGST Rules r. 88A requires, and is pointed at
+// whichever head its own credit cannot cover, so the cash outgo is the least
+// the rules allow. CGST credit is never used against SGST nor the other way
+// round (CGST Act s. 49(5)).
+func SetOff(out Tax, credit Credit) (used, left Credit, cash Tax) {
+	needC := max(0, out.CGST-credit.CGST)
+	needS := max(0, out.SGST-credit.SGST)
+	iC := min(credit.IGST, needC)
+	iS := min(credit.IGST-iC, needS)
+	rest := credit.IGST - iC - iS
+	// IGST must be exhausted before CGST/SGST credit is touched.
+	eC := min(rest, out.CGST-iC)
+	rest -= eC
+	eS := min(rest, out.SGST-iS)
+	rest -= eS
+	iC, iS = iC+eC, iS+eS
+
+	usedC := min(credit.CGST, out.CGST-iC)
+	usedS := min(credit.SGST, out.SGST-iS)
+	used = Credit{CGST: usedC, SGST: usedS, IGST: iC + iS}
+	left = Credit{CGST: credit.CGST - usedC, SGST: credit.SGST - usedS, IGST: rest}
+	cash = Tax{CGST: out.CGST - iC - usedC, SGST: out.SGST - iS - usedS}
+	return used, left, cash
+}
+
+const dueNote = "default due day, check current rules"
+
+func returnRows(s Summary) []ReturnRow {
+	var rows []ReturnRow
+	if s.Treatment.Scheme == Composition {
+		rows = append(rows,
+			ReturnRow{Form: "CMP-08", Table: "Outward supplies", What: "Turnover for the quarter and composition tax on it", Tax: s.Composition},
+		)
+		if s.ECOTotal > 0 {
+			rows = append(rows, ReturnRow{Form: "CMP-08", Table: "—", What: "Aggregator sales, tax paid by the operator under s. 9(5) — kept out of turnover above; confirm with your adviser", Tax: Tax{Value: s.ECOTotal}})
+		}
+		return rows
+	}
+	var b2b Tax
+	for _, row := range s.B2B {
+		b2b.add(row.Tax)
+	}
+	if b2b.Value > 0 {
+		rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "4A (B2B)", What: fmt.Sprintf("Invoices to registered customers at %s, one line per invoice", pct(s.Treatment.RateBps)), Tax: b2b})
+	}
+	rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "7 (B2C others)", What: fmt.Sprintf("Sales to unregistered customers at %s, intra-State", pct(s.Treatment.RateBps)), Tax: s.B2C})
+	if s.NonGST > 0 {
+		rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "8 (non-GST)", What: "Alcoholic liquor, outside GST", Tax: Tax{Value: s.NonGST}})
+	}
+	if s.ECOTotal > 0 {
+		rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "14 (through e-commerce, s. 9(5))", What: "Sales through operators who pay the tax — by operator GSTIN", Tax: Tax{Value: s.ECOTotal}})
+	}
+	rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "3.1(a)", What: "Outward taxable supplies", Tax: s.Output})
+	if s.NonGST > 0 {
+		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "3.1(e)", What: "Non-GST outward supplies", Tax: Tax{Value: s.NonGST}})
+	}
+	if s.ECOTotal > 0 {
+		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "3.1.1(ii)", What: "Supplies through e-commerce operators on which they pay tax", Tax: Tax{Value: s.ECOTotal}})
+	}
+	if s.Treatment.ITC {
+		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "4(A)", What: "Input tax credit available (IGST is not shown in these columns: " + s.CreditTaken.IGST.String() + ")", Tax: Tax{CGST: s.CreditTaken.CGST, SGST: s.CreditTaken.SGST}})
+	}
+	rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "6.1", What: "Tax paid in cash", Tax: s.Cash})
+	return rows
+}
+
+func dues(scheme Scheme, end time.Time, p Params) []Due {
+	next := time.Date(end.Year(), end.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	on := func(day int) string { return next.AddDate(0, 0, day-1).Format(time.DateOnly) }
+	if scheme == Composition {
+		return []Due{{Form: "CMP-08", Date: on(p.CMP08DueDay), What: "quarterly statement and payment — " + dueNote}}
+	}
+	return []Due{
+		{Form: "GSTR-1", Date: on(p.GSTR1DueDay), What: "monthly outward supplies — " + dueNote},
+		{Form: "GSTR-3B", Date: on(p.GSTR3BDueDay), What: "monthly summary return and payment — " + dueNote},
+	}
+}
