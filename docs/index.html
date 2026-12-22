@@ -48,13 +48,13 @@
 
     <h2>Worked example</h2>
     <p>A standalone restaurant on the regular scheme that sells through Swiggy and serves beer. Its November register:</p>
-    <pre>2026-11-01  dine-in     food     ₹42,000  before GST
+    <pre tabindex="0">2026-11-01  dine-in     food     ₹42,000  before GST
 2026-11-01  dine-in     liquor   ₹15,000  (outside GST)
 2026-11-02  takeaway    food     ₹10,500  GST included
 2026-11-03  aggregator  Swiggy   ₹20,000  before GST
 2026-11-10  catering    food     ₹50,000  before GST, customer GSTIN 29ABCDE1234F1ZW</pre>
     <p>The tool turns it into:</p>
-    <pre>GSTR-1   4A  B2B             ₹50,000.00   CGST ₹1,250.00   SGST ₹1,250.00
+    <pre tabindex="0">GSTR-1   4A  B2B             ₹50,000.00   CGST ₹1,250.00   SGST ₹1,250.00
 GSTR-1   7   B2C others      ₹52,000.00   CGST ₹1,300.00   SGST ₹1,300.00
 GSTR-1   8   non-GST         ₹15,000.00
 GSTR-1   14  through ECO     ₹20,000.00   (Swiggy pays the tax, s. 9(5))
@@ -85,7 +85,7 @@ due      GSTR-1 2026-12-11 · GSTR-3B 2026-12-20  (default days, check current r
 
     <h2>Install &amp; run</h2>
     <p>One binary, nothing outside the Go standard library. With Go 1.25 or later:</p>
-    <pre>git clone https://github.com/Sreenivas-Sadhu-Prabhakara/gst-restaurant-composition-helper
+    <pre tabindex="0">git clone https://github.com/Sreenivas-Sadhu-Prabhakara/gst-restaurant-composition-helper
 cd gst-restaurant-composition-helper
 go build -o gst-restaurant-composition-helper .
 ./gst-restaurant-composition-helper            # then open http://127.0.0.1:8080/
