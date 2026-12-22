@@ -277,6 +277,10 @@ func (s *Server) handleImportSales(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if mode == "replace" && len(imported) == 0 {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("no sale in that file could be read, so your register was not replaced. %s", strings.Join(warnings, "; ")))
+		return
+	}
 	out := importResponse{Mode: mode, Imported: len(imported), Warnings: append([]string{}, warnings...)}
 
 	if mode == "replace" {

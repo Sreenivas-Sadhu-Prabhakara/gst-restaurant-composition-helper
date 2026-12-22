@@ -140,6 +140,10 @@ func TestImportMergeAndReplace(t *testing.T) {
 		t.Errorf("replace: %+v", out)
 	}
 	call(t, s, "POST", "/api/sales.csv?mode=wipe", file, http.StatusBadRequest)
+	call(t, s, "POST", "/api/sales.csv?mode=replace", "date,amount\nbad,5\n", http.StatusBadRequest)
+	if left := string(call(t, s, "GET", "/api/sales.csv", "", http.StatusOK)); !strings.Contains(left, "2026-11-01") {
+		t.Errorf("a file with no readable line must not empty the register: %s", left)
+	}
 	call(t, s, "POST", "/api/sales.csv", "", http.StatusBadRequest)
 
 	exported := string(call(t, s, "GET", "/api/sales.csv", "", http.StatusOK))
