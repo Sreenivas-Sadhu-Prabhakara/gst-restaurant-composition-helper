@@ -23,6 +23,10 @@ label.check { display: flex; gap: 8px; align-items: baseline; font-size: .9rem; 
 .btn { display: inline-block; text-align: center; }
 a.btn:hover { text-decoration: none; }
 
+#same-line { border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px; margin: 12px 0; min-width: 0; }
+#same-line legend { font-size: .92rem; font-weight: 600; padding: 0 6px; }
+#same-line h4 { font-size: .88rem; margin: 12px 0 6px; }
+
 .tablewrap { overflow-x: auto; margin-top: 16px; }
 .breakdown td button { font: inherit; font-size: .78rem; cursor: pointer; padding: 4px 8px; border-radius: 6px;
   border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); margin-left: 4px; }

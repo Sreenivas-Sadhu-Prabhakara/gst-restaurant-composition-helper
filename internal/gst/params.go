@@ -3,7 +3,29 @@ package gst
 import (
 	"errors"
 	"fmt"
+	"time"
 )
+
+// SameLineCreditFrom is the first day on which a 5% supplier may take one kind
+// of input tax credit: on restaurant service bought from another restaurant
+// (not at specified premises), and on outdoor catering bought from another
+// caterer. Up to 31 October 2026 no credit at all was allowed at 5%.
+// Source: Notification 06/2026-Central Tax (Rate), 27 October 2026, items
+// 7(ii), (iv) and (v). https://www.caalley.com/gst26/cgst-rate-notification-06.pdf
+var SameLineCreditFrom = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+
+// SameLineCapHalfBps caps the credit on bought-in catering, per head, at 2.5%
+// of what the other caterer charged before tax. Same source.
+const SameLineCapHalfBps = 250
+
+// lowerLimitStates are the States, by GST State code, where the composition
+// turnover limit is CompositionThresholdSpecial.
+// Source: Notification 14/2019-Central Tax, 7 March 2019, in force 1 April 2019.
+// https://www.gstcouncil.gov.in/sites/default/files/2024-05/notfctn-14-central-tax-english-2019.pdf
+var lowerLimitStates = map[string]string{
+	"05": "Uttarakhand", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland",
+	"14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya",
+}
 
 // Params are every rate, threshold and due day the tool uses. Each one has a
 // default below and each one is editable in the tool, because rates and
@@ -21,9 +43,10 @@ type Params struct {
 	// suppliers): 5% of turnover, CGST and SGST half each.
 	CompositionRateBps int `json:"compositionRateBps"`
 	// Composition is open to a person whose aggregate turnover in the
-	// preceding financial year did not exceed this. ₹1.5 crore; lower in some
-	// special category states — check current rules.
-	CompositionThreshold Paise `json:"compositionThreshold"`
+	// preceding financial year did not exceed this: ₹1.5 crore, or ₹75 lakh
+	// for a business registered in one of lowerLimitStates.
+	CompositionThreshold        Paise `json:"compositionThreshold"`
+	CompositionThresholdSpecial Paise `json:"compositionThresholdSpecial"`
 	// Registration threshold for a supplier of services. ₹20 lakh; ₹10 lakh
 	// in special category states — check current rules.
 	RegistrationThreshold Paise `json:"registrationThreshold"`
@@ -45,17 +68,18 @@ type Params struct {
 // DefaultParams are the figures the tool ships with.
 func DefaultParams() Params {
 	return Params{
-		StandardRateBps:       500,
-		SpecifiedRateBps:      1800,
-		CompositionRateBps:    500,
-		CompositionThreshold:  Rupees(1_50_00_000),
-		RegistrationThreshold: Rupees(20_00_000),
-		SpecifiedUnitValue:    Rupees(7_500),
-		OtherServicesPercent:  10,
-		OtherServicesFloor:    Rupees(5_00_000),
-		GSTR1DueDay:           11,
-		GSTR3BDueDay:          20,
-		CMP08DueDay:           18,
+		StandardRateBps:             500,
+		SpecifiedRateBps:            1800,
+		CompositionRateBps:          500,
+		CompositionThreshold:        Rupees(1_50_00_000),
+		CompositionThresholdSpecial: Rupees(75_00_000),
+		RegistrationThreshold:       Rupees(20_00_000),
+		SpecifiedUnitValue:          Rupees(7_500),
+		OtherServicesPercent:        10,
+		OtherServicesFloor:          Rupees(5_00_000),
+		GSTR1DueDay:                 11,
+		GSTR3BDueDay:                20,
+		CMP08DueDay:                 18,
 	}
 }
 
@@ -74,7 +98,8 @@ func (p Params) Validate() error {
 		}
 	}
 	for name, v := range map[string]Paise{
-		"composition threshold": p.CompositionThreshold, "registration threshold": p.RegistrationThreshold,
+		"composition threshold": p.CompositionThreshold, "composition threshold for the eight lower-limit States": p.CompositionThresholdSpecial,
+		"registration threshold":   p.RegistrationThreshold,
 		"specified-premises value": p.SpecifiedUnitValue, "other-services floor": p.OtherServicesFloor,
 	} {
 		if v <= 0 || v > MaxEntry {

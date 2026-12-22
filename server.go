@@ -84,8 +84,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		out.Params = reg.Params
 		out.Sales = append([]gst.Sale{}, reg.Sales...)
 		out.ITC = append([]gst.ITCEntry{}, reg.ITC...)
-		out.Treatment = gst.Determine(reg.Business, reg.Params)
-		out.Eligibility = gst.CheckComposition(reg.Business, reg.Params, reg.TurnoverBetween(from, today), label)
+		out.Treatment = gst.Determine(reg.Business, reg.Params, today)
+		out.Eligibility = gst.CheckComposition(reg.Business, reg.Params, reg.TurnoverBetween(from, today), label, today)
 	})
 	writeJSON(w, http.StatusOK, out)
 }
@@ -139,7 +139,7 @@ func (s *Server) handleBillCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var t gst.Treatment
-	s.store.Read(func(reg *gst.Register) { t = gst.Determine(reg.Business, reg.Params) })
+	s.store.Read(func(reg *gst.Register) { t = gst.Determine(reg.Business, reg.Params, s.today()) })
 	out, err := gst.CheckBill(in, t)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -270,7 +270,9 @@ func (s *Server) handleImportSales(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("that file is too large to import: %w", err))
 		return
 	}
-	imported, warnings, err := gst.ReadSalesCSV(strings.NewReader(string(body)))
+	var operatorPays bool
+	s.store.Read(func(reg *gst.Register) { operatorPays = !gst.SpecifiedPremises(reg.Business, reg.Params) })
+	imported, warnings, err := gst.ReadSalesCSV(strings.NewReader(string(body)), operatorPays)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

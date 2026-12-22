@@ -41,8 +41,8 @@ func safeCell(v string) string {
 
 // ReadSalesCSV reads a sales spreadsheet in the layout WriteSalesCSV writes,
 // columns in any order. A bad row is skipped with a warning naming its line,
-// rather than refusing the whole file.
-func ReadSalesCSV(r io.Reader) ([]Sale, []string, error) {
+// rather than refusing the whole file. operatorPays is Treatment.OperatorPays.
+func ReadSalesCSV(r io.Reader, operatorPays bool) ([]Sale, []string, error) {
 	in := csv.NewReader(r)
 	in.FieldsPerRecord = -1
 	in.TrimLeadingSpace = true
@@ -93,7 +93,7 @@ func ReadSalesCSV(r io.Reader) ([]Sale, []string, error) {
 			Aggregator:   get(rec, "aggregator"), AggregatorGSTIN: get(rec, "aggregator_gstin"),
 			RecipientGSTIN: get(rec, "recipient_gstin"), Note: strings.TrimPrefix(get(rec, "note"), "'"),
 		}
-		cleaned, err := s.clean()
+		cleaned, err := s.clean(operatorPays)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("line %d: %v", line, err))
 			continue
@@ -118,7 +118,11 @@ func WriteSummaryCSV(w io.Writer, s Summary) error {
 		rows = append(rows, []string{"GSTR-1 detail", "B2B " + b.GSTIN, fmt.Sprintf("%d invoice(s)", b.Invoices), b.Value.Plain(), b.CGST.Plain(), b.SGST.Plain()})
 	}
 	for _, e := range s.ECO {
-		rows = append(rows, []string{"GSTR-1 detail", "ECO " + e.GSTIN, e.Operator, e.Value.Plain(), "", ""})
+		cgst, sgst := "", "" // the operator pays it
+		if !s.Treatment.OperatorPays {
+			cgst, sgst = e.CGST.Plain(), e.SGST.Plain()
+		}
+		rows = append(rows, []string{"GSTR-1 detail", "ECO " + e.GSTIN, e.Operator, e.Value.Plain(), cgst, sgst})
 	}
 	for _, d := range s.Dues {
 		rows = append(rows, []string{"due", d.Form, d.What, d.Date, "", ""})

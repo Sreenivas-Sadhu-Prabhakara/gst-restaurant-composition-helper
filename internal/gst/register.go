@@ -43,13 +43,58 @@ type Sale struct {
 }
 
 // ITCEntry is the input tax credit available for one month, as shown in the
-// owner's GSTR-2B and books. It only counts at the specified-premises rate.
+// owner's GSTR-2B and books. The three heads count only at the
+// specified-premises rate; SameLine counts only at 5%, from SameLineCreditFrom.
 type ITCEntry struct {
 	Month string `json:"month"` // YYYY-MM
 	CGST  Paise  `json:"cgst"`
 	SGST  Paise  `json:"sgst"`
 	IGST  Paise  `json:"igst"`
 	Note  string `json:"note"`
+
+	SameLine SameLine `json:"sameLine,omitzero"`
+}
+
+// SameLine is the tax charged on the two bought-in services that a 5% supplier
+// may take credit on. Value is needed only for Catering, which has a cap.
+type SameLine struct {
+	Restaurant Tax `json:"restaurant"` // from another restaurant, not at specified premises
+	Catering   Tax `json:"catering"`   // from another caterer, tax as charged
+	Brought    Tax `json:"brought"`    // left over from the month before
+}
+
+// Allowed is the credit after the cap, and the tax the cap leaves out.
+func (s SameLine) Allowed() (credit Credit, overCap Paise) {
+	limit := TaxAt(s.Catering.Value, SameLineCapHalfBps)
+	c, sg := min(s.Catering.CGST, limit), min(s.Catering.SGST, limit)
+	return Credit{CGST: s.Restaurant.CGST + c + s.Brought.CGST, SGST: s.Restaurant.SGST + sg + s.Brought.SGST},
+		s.Catering.CGST - c + s.Catering.SGST - sg
+}
+
+func (s SameLine) validate(month time.Time) error {
+	if s == (SameLine{}) {
+		return nil
+	}
+	if month.Before(SameLineCreditFrom) {
+		return fmt.Errorf("credit on bought-in restaurant service or catering is allowed only from %s", SameLineCreditFrom.Format("2 January 2006"))
+	}
+	if month.Equal(SameLineCreditFrom) && s.Brought != (Tax{}) {
+		return fmt.Errorf("nothing can be left over from before %s: no credit was allowed at 5%% then", SameLineCreditFrom.Format("January 2006"))
+	}
+	for _, t := range []Tax{s.Restaurant, s.Catering, s.Brought} {
+		for _, v := range []Paise{t.Value, t.CGST, t.SGST} {
+			if v < 0 {
+				return errNegative
+			}
+			if v > MaxEntry {
+				return fmt.Errorf("%s is larger than this tool handles", v)
+			}
+		}
+	}
+	if s.Catering.Value == 0 && s.Catering.CGST+s.Catering.SGST > 0 {
+		return fmt.Errorf("enter what the other caterer charged before tax: the credit is capped at 5%% of it")
+	}
+	return nil
 }
 
 // Register is everything in the data file.
@@ -108,8 +153,9 @@ func ParseMonth(raw string) (time.Time, error) {
 	return t, nil
 }
 
-// clean validates a sale and puts it in canonical form.
-func (s Sale) clean() (Sale, error) {
+// clean validates a sale and puts it in canonical form. operatorPays is
+// Treatment.OperatorPays for this business.
+func (s Sale) clean(operatorPays bool) (Sale, error) {
 	day, err := ParseDay(s.Date)
 	if err != nil {
 		return s, err
@@ -150,7 +196,7 @@ func (s Sale) clean() (Sale, error) {
 		if s.Aggregator == "" {
 			return s, fmt.Errorf("an aggregator sale needs the operator's name")
 		}
-		if s.RecipientGSTIN != "" {
+		if s.RecipientGSTIN != "" && operatorPays {
 			return s, fmt.Errorf("an aggregator sale is reported against the operator, not a customer GSTIN")
 		}
 		if s.Category == Liquor {
@@ -167,7 +213,7 @@ func (s Sale) clean() (Sale, error) {
 
 // PutSale adds a sale, or replaces the one with the same ID.
 func (r *Register) PutSale(in Sale) (Sale, error) {
-	s, err := in.clean()
+	s, err := in.clean(!SpecifiedPremises(r.Business, r.Params))
 	if err != nil {
 		return in, err
 	}
@@ -214,6 +260,9 @@ func (r *Register) PutITC(in ITCEntry) (ITCEntry, error) {
 			return in, fmt.Errorf("%s is larger than this tool handles", v)
 		}
 	}
+	if err := in.SameLine.validate(m); err != nil {
+		return in, err
+	}
 	if i := slices.IndexFunc(r.ITC, func(e ITCEntry) bool { return e.Month == in.Month }); i >= 0 {
 		r.ITC[i] = in
 	} else {
@@ -250,7 +299,7 @@ func FinancialYear(day time.Time) (from, to time.Time, label string) {
 // Aggregator sales count — they are the restaurant's supplies even though the
 // operator pays the tax on them.
 func (r *Register) TurnoverBetween(from, to time.Time) Paise {
-	t := Determine(r.Business, r.Params)
+	t := Determine(r.Business, r.Params, to)
 	var total Paise
 	for _, s := range r.Sales {
 		day, err := ParseDay(s.Date)
@@ -263,12 +312,13 @@ func (r *Register) TurnoverBetween(from, to time.Time) Paise {
 }
 
 // valueOf is a sale's value without tax. A composition bill has no tax in it;
-// an aggregator's figure, if it includes tax, includes the operator's tax.
+// an aggregator's figure, if it includes tax, includes the operator's tax where
+// the operator pays it, and the restaurant's own where it does not.
 func valueOf(s Sale, t Treatment) Paise {
 	switch {
 	case !s.TaxInclusive || s.Category == Liquor:
 		return s.Amount
-	case s.Channel == Aggregator:
+	case s.Channel == Aggregator && t.OperatorPays:
 		v, _ := BackOut(s.Amount, t.ECORateBps)
 		return v
 	case t.Scheme == Composition:

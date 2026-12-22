@@ -122,6 +122,7 @@
     byId("b-gstin").value = b.gstin || "";
     byId("b-kind").value = b.kind;
     byId("b-scheme").value = b.scheme;
+    byId("b-state").value = b.state || "";
     byId("b-unit").value = fieldRupees(b.hotelMaxUnitValuePrevFY);
     byId("b-declared").checked = !!b.declaredSpecified;
     byId("b-prev").value = fieldRupees(b.prevFYTurnover);
@@ -142,7 +143,7 @@
     try {
       body = {
         name: byId("b-name").value, gstin: byId("b-gstin").value,
-        kind: byId("b-kind").value, scheme: byId("b-scheme").value,
+        kind: byId("b-kind").value, scheme: byId("b-scheme").value, state: byId("b-state").value,
         hotelMaxUnitValuePrevFY: byId("b-kind").value === "hotel-restaurant" ? toPaise(byId("b-unit").value, "Room value") : 0,
         declaredSpecified: byId("b-kind").value === "hotel-restaurant" && byId("b-declared").checked,
         prevFYTurnover: toPaise(byId("b-prev").value, "Last year's turnover"),
@@ -177,7 +178,7 @@
     var table = el("table", "breakdown");
     [["Document to issue", t.document],
      ["Charge GST to the customer", t.collectTax ? "Yes — half CGST, half SGST" : "No"],
-     ["Input tax credit", t.itc ? "Yes" : "No"],
+     ["Input tax credit", t.itc ? "Yes" : t.sameLineItc ? "Only on bought-in restaurant service or outdoor catering" : "No"],
      ["Specified premises", t.specifiedPremises ? "Yes" : "No"]].forEach(function (r) {
       var tr = el("tr"); tr.appendChild(el("td", null, r[0])); tr.appendChild(el("td", null, r[1])); table.appendChild(tr);
     });
@@ -189,10 +190,12 @@
   function renderEligibility(e) {
     var out = byId("eligibility-out");
     clear(out);
+    var needsState = e.needsState && !e.checks.some(function (c) { return !c.pass && !c.advice; });
     var head = el("p", e.eligible ? "verdict-yes" : "verdict-no");
-    head.appendChild(el("strong", null, e.eligible ? "Yes, on what you have told the tool." : "No — at least one condition below fails."));
+    head.appendChild(el("strong", null, e.eligible ? "Yes, on what you have told the tool." : needsState ? "Cannot say yet: choose the State you are registered in." : "No — at least one condition below fails."));
     out.appendChild(head);
     var wrap = el("div", "tablewrap"), table = el("table", "breakdown");
+    wrap.tabIndex = 0;
     var hr = el("tr"); ["", "Condition", "Rule", "What the tool saw"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
     table.appendChild(hr);
     e.checks.forEach(function (c) {
@@ -321,6 +324,11 @@
 
   /* ---------- summary ---------- */
 
+  // The boxes for the credit allowed at 5%: id, group, field.
+  var sameLineBoxes = [["r-cgst", "restaurant", "cgst"], ["r-sgst", "restaurant", "sgst"],
+    ["k-value", "catering", "value"], ["k-cgst", "catering", "cgst"], ["k-sgst", "catering", "sgst"],
+    ["o-cgst", "brought", "cgst"], ["o-sgst", "brought", "sgst"]];
+
   function loadSummary() {
     var month = byId("m-month").value;
     if (!month) return;
@@ -329,11 +337,15 @@
     byId("i-cgst").value = fieldRupees(itc.cgst);
     byId("i-sgst").value = fieldRupees(itc.sgst);
     byId("i-igst").value = fieldRupees(itc.igst);
+    var same = itc.sameLine || {};
+    sameLineBoxes.forEach(function (b) { byId(b[0]).value = fieldRupees((same[b[1]] || {})[b[2]]); });
+    byId("same-line").hidden = true;
     api("GET", "api/summary?month=" + encodeURIComponent(month)).then(renderSummary).catch(fail);
   }
   byId("m-month").addEventListener("change", loadSummary);
 
   function renderSummary(s) {
+    byId("same-line").hidden = !s.treatment.sameLineItc;
     var out = byId("summary-out");
     clear(out);
     var box = el("div", "result-primary");
@@ -345,6 +357,7 @@
 
     out.appendChild(el("h3", "sub", "Figures for the return"));
     var wrap = el("div", "tablewrap"), table = el("table", "breakdown");
+    wrap.tabIndex = 0;
     var hr = el("tr");
     ["Form", "Table", "What", "Value", "CGST", "SGST"].forEach(function (h, i) { hr.appendChild(el("th", i > 2 ? "num" : null, h)); });
     table.appendChild(hr);
@@ -374,12 +387,12 @@
         var tr = el("tr");
         tr.appendChild(el("td", null, "Operator " + e.operator + (e.gstin ? " · " + e.gstin : " · GSTIN not entered")));
         tr.appendChild(el("td", "num", money(e.value)));
-        tr.appendChild(el("td", "num", "tax paid by operator"));
+        tr.appendChild(el("td", "num", s.treatment.operatorPays ? "tax paid by operator" : money(e.cgst + e.sgst) + " tax, yours to pay"));
         d.appendChild(tr);
       });
       out.appendChild(d);
     }
-    if (s.treatment.itc) {
+    if (s.treatment.itc || s.creditTaken.cgst + s.creditTaken.sgst > 0) {
       out.appendChild(el("p", "hint", "Credit used: CGST " + money(s.creditUsed.cgst) + ", SGST " + money(s.creditUsed.sgst) + ", IGST " + money(s.creditUsed.igst) +
         ". Carried forward: CGST " + money(s.creditLeft.cgst) + ", SGST " + money(s.creditLeft.sgst) + ", IGST " + money(s.creditLeft.igst) + "."));
     }
@@ -396,9 +409,10 @@
 
   byId("itc-form").addEventListener("submit", function (e) {
     e.preventDefault();
-    var body;
+    var body, same = { restaurant: {}, catering: {}, brought: {} };
     try {
-      body = { month: byId("m-month").value, cgst: toPaise(byId("i-cgst").value, "CGST"), sgst: toPaise(byId("i-sgst").value, "SGST"), igst: toPaise(byId("i-igst").value, "IGST") };
+      sameLineBoxes.forEach(function (b) { same[b[1]][b[2]] = toPaise(byId(b[0]).value, document.querySelector('label[for="' + b[0] + '"]').textContent); });
+      body = { sameLine: same, month: byId("m-month").value, cgst: toPaise(byId("i-cgst").value, "CGST"), sgst: toPaise(byId("i-sgst").value, "SGST"), igst: toPaise(byId("i-igst").value, "IGST") };
     } catch (err) { fail(err); return; }
     api("PUT", "api/itc", body).then(load).then(function () { loadSummary(); flash("Credit saved.", "ok"); }).catch(fail);
   });
@@ -441,6 +455,7 @@
     byId("p-spec").value = pct(p.specifiedRateBps);
     byId("p-comp").value = pct(p.compositionRateBps);
     byId("p-cthr").value = fieldRupees(p.compositionThreshold);
+    byId("p-cthr8").value = fieldRupees(p.compositionThresholdSpecial);
     byId("p-rthr").value = fieldRupees(p.registrationThreshold);
     byId("p-unit").value = fieldRupees(p.specifiedUnitValue);
     byId("p-opct").value = String(p.otherServicesPercent);
@@ -461,6 +476,7 @@
         specifiedRateBps: toBps(byId("p-spec").value, "Specified-premises rate"),
         compositionRateBps: toBps(byId("p-comp").value, "Composition rate"),
         compositionThreshold: toPaise(byId("p-cthr").value, "Composition threshold"),
+        compositionThresholdSpecial: toPaise(byId("p-cthr8").value, "Composition threshold, eight States"),
         registrationThreshold: toPaise(byId("p-rthr").value, "Registration threshold"),
         specifiedUnitValue: toPaise(byId("p-unit").value, "Room value"),
         otherServicesPercent: toInt(byId("p-opct").value, "Other services %"),

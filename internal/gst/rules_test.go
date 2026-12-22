@@ -3,7 +3,10 @@ package gst
 import (
 	"strings"
 	"testing"
+	"time"
 )
+
+var today = time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)
 
 const validGSTIN = "27AAPFU0939F1ZV" // widely published as a GSTIN format example; checks the algorithm independently
 
@@ -24,12 +27,12 @@ func TestCheckGSTIN(t *testing.T) {
 func TestDetermineStandalone(t *testing.T) {
 	p := DefaultParams()
 	for _, kind := range []Kind{Standalone, CloudKitchen, OutdoorCatering} {
-		tr := Determine(Business{Kind: kind, Scheme: Regular}, p)
+		tr := Determine(Business{Kind: kind, Scheme: Regular}, p, today)
 		if tr.RateBps != 500 || tr.ITC || !tr.CollectTax || tr.Document != "tax invoice" {
 			t.Errorf("%s: got %+v", kind, tr)
 		}
 	}
-	tr := Determine(Business{Kind: Standalone, Scheme: Regular}, p)
+	tr := Determine(Business{Kind: Standalone, Scheme: Regular}, p, today)
 	if !hasBasis(tr, "15 November 2017") {
 		t.Error("the AC/non-AC note should be shown")
 	}
@@ -38,34 +41,34 @@ func TestDetermineStandalone(t *testing.T) {
 func TestDetermineSpecifiedPremises(t *testing.T) {
 	p := DefaultParams()
 	at := Business{Kind: HotelRestaurant, Scheme: Regular, HotelMaxUnitValuePrevFY: Rupees(7_500)}
-	if tr := Determine(at, p); tr.RateBps != 500 || tr.ITC || tr.SpecifiedPremises {
+	if tr := Determine(at, p, today); tr.RateBps != 500 || tr.ITC || tr.SpecifiedPremises {
 		t.Errorf("exactly ₹7,500 is not above the threshold: %+v", tr)
 	}
 	above := at
 	above.HotelMaxUnitValuePrevFY = Rupees(7_501)
-	if tr := Determine(above, p); tr.RateBps != 1800 || !tr.ITC || !tr.SpecifiedPremises || tr.ECORateBps != 1800 {
+	if tr := Determine(above, p, today); tr.RateBps != 1800 || !tr.ITC || !tr.SpecifiedPremises || tr.OperatorPays || tr.ECORateBps != 0 {
 		t.Errorf("above ₹7,500 is specified premises at 18%% with ITC: %+v", tr)
 	}
 	declared := at
 	declared.DeclaredSpecified = true
-	if tr := Determine(declared, p); tr.RateBps != 1800 {
+	if tr := Determine(declared, p, today); tr.RateBps != 1800 {
 		t.Errorf("a declaration makes the premises specified: %+v", tr)
 	}
 	// a standalone restaurant cannot be specified premises whatever is typed
 	stand := above
 	stand.Kind = Standalone
-	if tr := Determine(stand, p); tr.SpecifiedPremises {
+	if tr := Determine(stand, p, today); tr.SpecifiedPremises {
 		t.Error("only a hotel restaurant can be specified premises")
 	}
 	// an edited threshold is followed
 	p.SpecifiedUnitValue = Rupees(10_000)
-	if tr := Determine(above, p); tr.SpecifiedPremises {
+	if tr := Determine(above, p, today); tr.SpecifiedPremises {
 		t.Error("the edited threshold should be used")
 	}
 }
 
 func TestDetermineComposition(t *testing.T) {
-	tr := Determine(Business{Kind: Standalone, Scheme: Composition}, DefaultParams())
+	tr := Determine(Business{Kind: Standalone, Scheme: Composition}, DefaultParams(), today)
 	if tr.RateBps != 500 || tr.ITC || tr.CollectTax || tr.Document != "bill of supply" {
 		t.Errorf("composition: %+v", tr)
 	}
@@ -75,7 +78,7 @@ func TestDetermineComposition(t *testing.T) {
 }
 
 func TestDetermineMentionsAggregatorAndLiquor(t *testing.T) {
-	tr := Determine(Business{Kind: Standalone, Scheme: Regular, SellsViaAggregator: true, ServesLiquor: true}, DefaultParams())
+	tr := Determine(Business{Kind: Standalone, Scheme: Regular, SellsViaAggregator: true, ServesLiquor: true}, DefaultParams(), today)
 	if !hasBasis(tr, "9(5)") || !hasBasis(tr, "9(1)") {
 		t.Errorf("missing aggregator or liquor basis: %+v", tr.Basis)
 	}
@@ -139,35 +142,35 @@ func checkNamed(e Eligibility, rule string) Check {
 
 func TestCompositionEligibility(t *testing.T) {
 	p := DefaultParams()
-	b := Business{Kind: Standalone, Scheme: Regular, PrevFYTurnover: Rupees(1_20_00_000)}
-	e := CheckComposition(b, p, Rupees(40_00_000), "2026-27")
+	b := Business{Kind: Standalone, Scheme: Regular, State: OtherState, PrevFYTurnover: Rupees(1_20_00_000)}
+	e := CheckComposition(b, p, Rupees(40_00_000), "2026-27", today)
 	if !e.Eligible {
 		t.Fatalf("₹1.2 crore, no liquor: should be eligible: %+v", e.Checks)
 	}
 
 	b.PrevFYTurnover = Rupees(1_50_00_000)
-	if !CheckComposition(b, p, 0, "").Eligible {
+	if !CheckComposition(b, p, 0, "", today).Eligible {
 		t.Error("exactly ₹1.5 crore is not above the threshold")
 	}
 	b.PrevFYTurnover = Rupees(1_50_00_001)
-	if e := CheckComposition(b, p, 0, ""); e.Eligible || checkNamed(e, "CGST Act 2017, s. 10(1)").Pass {
+	if e := CheckComposition(b, p, 0, "", today); e.Eligible || checkNamed(e, "CGST Act 2017, s. 10(1)").Pass {
 		t.Error("above ₹1.5 crore last year is not eligible")
 	}
 
 	b.PrevFYTurnover = Rupees(1_00_00_000)
-	if e := CheckComposition(b, p, Rupees(1_60_00_000), ""); e.Eligible || checkNamed(e, "CGST Act 2017, s. 10(3)").Pass {
+	if e := CheckComposition(b, p, Rupees(1_60_00_000), "", today); e.Eligible || checkNamed(e, "CGST Act 2017, s. 10(3)").Pass {
 		t.Error("crossing the threshold this year ends eligibility")
 	}
 
 	liquor := b
 	liquor.ServesLiquor = true
-	if e := CheckComposition(liquor, p, 0, ""); e.Eligible || checkNamed(e, "CGST Act 2017, s. 10(2)(b)").Pass {
+	if e := CheckComposition(liquor, p, 0, "", today); e.Eligible || checkNamed(e, "CGST Act 2017, s. 10(2)(b)").Pass {
 		t.Error("a bar serving liquor cannot opt for composition")
 	}
 
 	inter := b
 	inter.InterStateSupplies = true
-	if CheckComposition(inter, p, 0, "").Eligible {
+	if CheckComposition(inter, p, 0, "", today).Eligible {
 		t.Error("inter-State supplies bar composition")
 	}
 }
@@ -176,13 +179,13 @@ func TestCompositionOtherServicesCap(t *testing.T) {
 	p := DefaultParams()
 	// 10% of ₹1 crore = ₹10 lakh beats the ₹5 lakh floor
 	b := Business{Kind: HotelRestaurant, PrevFYTurnover: Rupees(1_00_00_000), PrevFYOtherServices: Rupees(12_00_000)}
-	e := CheckComposition(b, p, 0, "")
+	e := CheckComposition(b, p, 0, "", today)
 	if e.OtherServicesCap != Rupees(10_00_000) || e.Eligible {
 		t.Errorf("cap %s, eligible %v", e.OtherServicesCap, e.Eligible)
 	}
 	// 10% of ₹30 lakh = ₹3 lakh, so the ₹5 lakh floor applies
 	b = Business{Kind: HotelRestaurant, PrevFYTurnover: Rupees(30_00_000), PrevFYOtherServices: Rupees(4_00_000)}
-	e = CheckComposition(b, p, 0, "")
+	e = CheckComposition(b, p, 0, "", today)
 	if e.OtherServicesCap != Rupees(5_00_000) || !e.Eligible {
 		t.Errorf("cap %s, eligible %v", e.OtherServicesCap, e.Eligible)
 	}
@@ -190,7 +193,7 @@ func TestCompositionOtherServicesCap(t *testing.T) {
 
 func TestCompositionAggregatorIsAdviceNotBar(t *testing.T) {
 	b := Business{Kind: CloudKitchen, PrevFYTurnover: Rupees(50_00_000), SellsViaAggregator: true}
-	e := CheckComposition(b, DefaultParams(), 0, "")
+	e := CheckComposition(b, DefaultParams(), 0, "", today)
 	if !e.Eligible {
 		t.Error("the aggregator caution should not on its own make the business ineligible")
 	}
@@ -201,36 +204,36 @@ func TestCompositionAggregatorIsAdviceNotBar(t *testing.T) {
 
 func TestCompareSchemes(t *testing.T) {
 	b := Business{Kind: Standalone, PrevFYTurnover: Rupees(1_05_00_000)}
-	c := CheckComposition(b, DefaultParams(), 0, "").Comparison
+	c := CheckComposition(b, DefaultParams(), 0, "", today).Comparison
 	if c.RegularTax != Rupees(5_00_000) || c.CompositionTax != Rupees(5_25_000) || c.Difference != -Rupees(25_000) {
 		t.Errorf("comparison: %+v", c)
 	}
 	if !strings.Contains(c.Note, "costs slightly more") {
 		t.Errorf("note should explain that composition costs more at the same rate: %s", c.Note)
 	}
-	if c := CheckComposition(Business{}, DefaultParams(), 0, "").Comparison; !strings.Contains(c.Note, "Enter last year") {
+	if c := CheckComposition(Business{}, DefaultParams(), 0, "", today).Comparison; !strings.Contains(c.Note, "Enter last year") {
 		t.Errorf("no turnover, no verdict: %s", c.Note)
 	}
 	// at the 18% specified-premises rate the embedded tax is larger than 5% of takings
 	hotel := Business{Kind: HotelRestaurant, DeclaredSpecified: true, PrevFYTurnover: Rupees(1_18_00_000)}
-	if c := CheckComposition(hotel, DefaultParams(), 0, "").Comparison; c.RegularTax != Rupees(18_00_000) || c.Difference <= 0 {
+	if c := CheckComposition(hotel, DefaultParams(), 0, "", today).Comparison; c.RegularTax != Rupees(18_00_000) || c.Difference <= 0 {
 		t.Errorf("specified premises comparison: %+v", c)
 	}
 }
 
 func TestRegistrationNote(t *testing.T) {
-	e := CheckComposition(Business{PrevFYTurnover: Rupees(15_00_000)}, DefaultParams(), 0, "")
+	e := CheckComposition(Business{PrevFYTurnover: Rupees(15_00_000)}, DefaultParams(), 0, "", today)
 	if !strings.Contains(e.RegistrationNote, "may not need to register") {
 		t.Error(e.RegistrationNote)
 	}
-	e = CheckComposition(Business{PrevFYTurnover: Rupees(25_00_000)}, DefaultParams(), 0, "")
+	e = CheckComposition(Business{PrevFYTurnover: Rupees(25_00_000)}, DefaultParams(), 0, "", today)
 	if !strings.Contains(e.RegistrationNote, "required") {
 		t.Error(e.RegistrationNote)
 	}
 }
 
 func TestCheckBill(t *testing.T) {
-	regular := Determine(Business{Kind: Standalone, Scheme: Regular}, DefaultParams())
+	regular := Determine(Business{Kind: Standalone, Scheme: Regular}, DefaultParams(), today)
 	c, err := CheckBill(Bill{FoodSubtotal: Rupees(1000), ServiceCharge: Rupees(100), ChargedCGST: 2750, ChargedSGST: 2750}, regular)
 	if err != nil || !c.OK || c.Taxable != Rupees(1100) || c.CGST != 2750 || c.Total != Rupees(1155) {
 		t.Errorf("correct bill: %+v %v", c, err)
@@ -255,7 +258,7 @@ func TestCheckBill(t *testing.T) {
 		t.Errorf("50 paise out is rounding: %+v", c)
 	}
 
-	comp := Determine(Business{Kind: Standalone, Scheme: Composition}, DefaultParams())
+	comp := Determine(Business{Kind: Standalone, Scheme: Composition}, DefaultParams(), today)
 	c, _ = CheckBill(Bill{FoodSubtotal: Rupees(1000), ChargedCGST: Rupees(25), ChargedSGST: Rupees(25)}, comp)
 	if c.OK || !strings.Contains(c.Verdict, "must not charge GST") {
 		t.Errorf("composition charging tax: %+v", c)

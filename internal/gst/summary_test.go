@@ -91,7 +91,7 @@ func TestSummariseIgnoresITCAtFivePercent(t *testing.T) {
 	if s.Cash.CGST != Rupees(2_550) {
 		t.Errorf("ITC must not reduce cash at 5%%: %+v", s.Cash)
 	}
-	if !anyContains(s.Warnings, "no credit is taken") {
+	if !anyContains(s.Warnings, "At 5% it is ignored") {
 		t.Errorf("warnings: %v", s.Warnings)
 	}
 }
@@ -105,16 +105,32 @@ func TestSummariseSpecifiedPremisesWithITC(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := r.Summarise(mustMonth(t, "2026-11"))
-	if s.Output.CGST != Rupees(9_000) {
+	// ₹1,00,000 dine-in and ₹10,000 through Zomato, both the restaurant's own 18%
+	if s.Output != (Tax{Value: Rupees(1_10_000), CGST: Rupees(9_900), SGST: Rupees(9_900)}) || s.B2C != s.Output {
 		t.Fatalf("18%% output: %+v", s.Output)
 	}
-	if s.ECOTotal != Rupees(10_000) {
-		t.Errorf("an inclusive aggregator figure is backed out at the operator's 18%%: %s", s.ECOTotal)
+	if s.ECOTotal != Rupees(10_000) || s.ECO[0].CGST != Rupees(900) {
+		t.Errorf("the Zomato sale carries ₹1,800 of the restaurant's own tax: %+v", s.ECO)
 	}
-	if s.Cash.CGST != Rupees(4_000) || s.Cash.SGST != 0 {
+	for _, row := range s.Returns {
+		if strings.Contains(row.Table, "9(5)") || row.Table == "3.1.1(ii)" {
+			t.Errorf("a specified-premises restaurant has no s. 9(5) row: %+v", row)
+		}
+		if strings.Contains(row.Table, "s. 52") && row.Tax != (Tax{Value: Rupees(10_000), CGST: Rupees(900), SGST: Rupees(900)}) {
+			t.Errorf("s. 52 row: %+v", row)
+		}
+	}
+	if !anyContains(s.Warnings, "tax is still due") {
+		t.Errorf("the owner must be told that earlier figures were short: %v", s.Warnings)
+	}
+	var csv bytes.Buffer
+	if err := WriteSummaryCSV(&csv, s); err != nil || !strings.Contains(csv.String(), "Zomato,10000.00,900.00,900.00") {
+		t.Errorf("CSV: %v\n%s", err, csv.String())
+	}
+	if s.Cash.CGST != Rupees(4_900) || s.Cash.SGST != 0 {
 		t.Errorf("cash: %+v", s.Cash)
 	}
-	if s.CreditLeft != (Credit{SGST: Rupees(3_000)}) {
+	if s.CreditLeft != (Credit{SGST: Rupees(2_100)}) {
 		t.Errorf("left: %+v", s.CreditLeft)
 	}
 }
@@ -279,7 +295,7 @@ func TestSalesCSVRoundTrip(t *testing.T) {
 	if strings.Contains(buf.String(), ",=HYPERLINK") {
 		t.Error("a formula must not reach the spreadsheet unescaped")
 	}
-	back, warnings, err := ReadSalesCSV(&buf)
+	back, warnings, err := ReadSalesCSV(&buf, true)
 	if err != nil || len(warnings) != 0 || len(back) != len(r.Sales) {
 		t.Fatalf("%v %v %d", err, warnings, len(back))
 	}
@@ -293,17 +309,17 @@ func TestSalesCSVRoundTrip(t *testing.T) {
 
 func TestReadSalesCSVWarnsPerLine(t *testing.T) {
 	in := "\ufeffAmount,Date,Channel\n\"1,250.50\",2026-11-01,takeaway\nabc,2026-11-02,\n100,not-a-date,\n"
-	sales, warnings, err := ReadSalesCSV(strings.NewReader(in))
+	sales, warnings, err := ReadSalesCSV(strings.NewReader(in), true)
 	if err != nil || len(sales) != 1 || sales[0].Amount != 125050 || len(warnings) != 2 {
 		t.Fatalf("%v %+v %v", err, sales, warnings)
 	}
 	if !strings.HasPrefix(warnings[0], "line 3") || !strings.HasPrefix(warnings[1], "line 4") {
 		t.Errorf("warnings should name lines: %v", warnings)
 	}
-	if _, _, err := ReadSalesCSV(strings.NewReader("date,channel\n")); err == nil {
+	if _, _, err := ReadSalesCSV(strings.NewReader("date,channel\n"), true); err == nil {
 		t.Error("a file without an amount column should be refused")
 	}
-	if _, _, err := ReadSalesCSV(strings.NewReader("")); err == nil {
+	if _, _, err := ReadSalesCSV(strings.NewReader(""), true); err == nil {
 		t.Error("an empty file should be refused")
 	}
 }

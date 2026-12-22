@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Kind is what sort of food business this is, which is what decides the rate.
@@ -26,8 +27,12 @@ const (
 
 // Business is the owner's answers about the business, kept in the data file.
 type Business struct {
-	Name   string `json:"name"`
-	GSTIN  string `json:"gstin"`
+	Name  string `json:"name"`
+	GSTIN string `json:"gstin"`
+	// Where the business is registered, for the composition limit: the GST code
+	// of one of lowerLimitStates, OtherState, or empty if not answered (then the
+	// GSTIN, if there is one, says).
+	State  string `json:"state"`
 	Kind   Kind   `json:"kind"`
 	Scheme Scheme `json:"scheme"`
 	// Highest value of supply of any one unit of accommodation per day in the
@@ -45,6 +50,33 @@ type Business struct {
 	PrevFYTurnover Paise `json:"prevFYTurnover"`
 	// Of that, services other than restaurant service (room rent, hall hire).
 	PrevFYOtherServices Paise `json:"prevFYOtherServices"`
+}
+
+// OtherState is any State or Union Territory outside lowerLimitStates.
+const OtherState = "other"
+
+// stateOf turns the first two characters of a GSTIN into a State answer.
+func stateOf(gstin string) string {
+	if len(gstin) < 2 {
+		return ""
+	}
+	if _, lower := lowerLimitStates[gstin[:2]]; lower {
+		return gstin[:2]
+	}
+	return OtherState
+}
+
+// CompositionLimit is the turnover limit for this business, the name of the
+// lower-limit State it is in (if it is in one), and whether the State is known.
+func CompositionLimit(b Business, p Params) (limit Paise, lowerState string, known bool) {
+	state := b.State
+	if state == "" {
+		state = stateOf(b.GSTIN)
+	}
+	if name, lower := lowerLimitStates[state]; lower {
+		return p.CompositionThresholdSpecial, name, true
+	}
+	return p.CompositionThreshold, "", state != ""
 }
 
 var gstinShape = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`)
@@ -102,6 +134,12 @@ func (b Business) Validate() error {
 	if _, err := CheckGSTIN(b.GSTIN); err != nil {
 		return err
 	}
+	if _, lower := lowerLimitStates[b.State]; b.State != "" && b.State != OtherState && !lower {
+		return fmt.Errorf("%q is not a State choice", b.State)
+	}
+	if fromGSTIN := stateOf(b.GSTIN); b.State != "" && fromGSTIN != "" && b.State != fromGSTIN {
+		return fmt.Errorf("the State chosen does not match the GSTIN, which starts with State code %s", b.GSTIN[:2])
+	}
 	for _, v := range []Paise{b.HotelMaxUnitValuePrevFY, b.PrevFYTurnover, b.PrevFYOtherServices} {
 		if v < 0 {
 			return errNegative
@@ -126,8 +164,10 @@ type Basis struct {
 type Treatment struct {
 	Scheme            Scheme   `json:"scheme"`
 	RateBps           int      `json:"rateBps"`
-	ECORateBps        int      `json:"ecoRateBps"` // the rate an e-commerce operator pays on these sales
+	OperatorPays      bool     `json:"operatorPays"` // an e-commerce operator pays the GST on its orders, s. 9(5)
+	ECORateBps        int      `json:"ecoRateBps"`   // the rate it pays; 0 when the restaurant pays its own
 	ITC               bool     `json:"itc"`
+	SameLineITC       bool     `json:"sameLineItc"` // only the credit allowed at 5% since SameLineCreditFrom
 	CollectTax        bool     `json:"collectTax"`
 	Document          string   `json:"document"`
 	SpecifiedPremises bool     `json:"specifiedPremises"`
@@ -143,14 +183,16 @@ func SpecifiedPremises(b Business, p Params) bool {
 	return b.Kind == HotelRestaurant && (b.DeclaredSpecified || b.HotelMaxUnitValuePrevFY > p.SpecifiedUnitValue)
 }
 
-// Determine works out the GST treatment for the business as the owner has
-// described it.
-func Determine(b Business, p Params) Treatment {
+// Determine works out the GST treatment on a day for the business as the owner
+// has described it.
+func Determine(b Business, p Params, on time.Time) Treatment {
 	t := Treatment{Scheme: b.Scheme, Basis: []Basis{}, Warnings: []string{}}
 	t.SpecifiedPremises = SpecifiedPremises(b, p)
-	t.ECORateBps = p.StandardRateBps
-	if t.SpecifiedPremises {
-		t.ECORateBps = p.SpecifiedRateBps
+	// Section 9(5) leaves out restaurants at specified premises: Notification
+	// 17/2017-CT(Rate) as amended by 17/2021 (from 1 January 2022) and 08/2025.
+	t.OperatorPays = !t.SpecifiedPremises
+	if t.OperatorPays {
+		t.ECORateBps = p.StandardRateBps
 	}
 
 	if b.Scheme == Composition {
@@ -170,6 +212,12 @@ func Determine(b Business, p Params) Treatment {
 
 	t.Document = "tax invoice"
 	t.CollectTax = true
+	t.SameLineITC = !t.SpecifiedPremises && !on.Before(SameLineCreditFrom)
+	credit, condition := "no input tax credit", "on condition that no input tax credit is taken"
+	if t.SameLineITC {
+		credit = "input tax credit only on the same service bought in"
+		condition = "on condition that no input tax credit is taken, except on the same service bought in from another supplier"
+	}
 	switch {
 	case t.SpecifiedPremises:
 		t.RateBps, t.ITC = p.SpecifiedRateBps, true
@@ -183,12 +231,12 @@ func Determine(b Business, p Params) Treatment {
 		)
 	case b.Kind == OutdoorCatering:
 		t.RateBps = p.StandardRateBps
-		t.Headline = fmt.Sprintf("Outdoor catering: charge %s, no input tax credit", pct(p.StandardRateBps))
-		t.Basis = append(t.Basis, Basis{"Notification 11/2017-Central Tax (Rate), as amended", fmt.Sprintf("Outdoor catering other than at specified premises is taxed at %s, on condition that no input tax credit is taken. Catering at a specified-premises hotel is taxed like the hotel's restaurant. Check current rules.", pct(p.StandardRateBps))})
+		t.Headline = fmt.Sprintf("Outdoor catering: charge %s, %s", pct(p.StandardRateBps), credit)
+		t.Basis = append(t.Basis, Basis{"Notification 11/2017-Central Tax (Rate), as amended", fmt.Sprintf("Outdoor catering other than at specified premises is taxed at %s, %s. Catering at a specified-premises hotel is taxed like the hotel's restaurant. Check current rules.", pct(p.StandardRateBps), condition)})
 	default:
 		t.RateBps = p.StandardRateBps
-		t.Headline = fmt.Sprintf("Restaurant service: charge %s, no input tax credit", pct(p.StandardRateBps))
-		t.Basis = append(t.Basis, Basis{"Notification 11/2017-Central Tax (Rate), as amended", fmt.Sprintf("Restaurant service other than in specified premises — dine-in, takeaway and the restaurant's own delivery alike — is taxed at %s, on condition that no input tax credit is taken. Check current rules.", pct(p.StandardRateBps))})
+		t.Headline = fmt.Sprintf("Restaurant service: charge %s, %s", pct(p.StandardRateBps), credit)
+		t.Basis = append(t.Basis, Basis{"Notification 11/2017-Central Tax (Rate), as amended", fmt.Sprintf("Restaurant service other than in specified premises — dine-in, takeaway and the restaurant's own delivery alike — is taxed at %s, %s. Check current rules.", pct(p.StandardRateBps), condition)})
 		if b.Kind == CloudKitchen {
 			t.Basis = append(t.Basis, Basis{"CBIC clarification, 2021", "A cloud kitchen or central kitchen supplies restaurant service and is taxed the same way."})
 		}
@@ -196,8 +244,13 @@ func Determine(b Business, p Params) Treatment {
 			t.Basis = append(t.Basis, Basis{"Specified-premises test", fmt.Sprintf("No unit of accommodation crossed %s a day last year and no declaration has been made, so a restaurant inside a hotel is taxed like a standalone one.", p.SpecifiedUnitValue)})
 		}
 	}
+	if t.SameLineITC {
+		t.Basis = append(t.Basis, Basis{"Notification 06/2026-Central Tax (Rate), from 1 November 2026", "Two credits are now allowed at 5%: tax on restaurant service bought from another restaurant that is not at specified premises, and tax on outdoor catering bought from another caterer, up to 2.5% CGST and 2.5% SGST of its price. Credit on everything else (groceries, rent, gas, equipment, platform commission) stays barred. Up to 31 October 2026 no credit at all was allowed."})
+	}
 	t.Basis = append(t.Basis, Basis{"Since 15 November 2017", "Air-conditioning no longer changes the rate. An AC restaurant outside specified premises charges the same as a non-AC one."})
-	if b.SellsViaAggregator {
+	if b.SellsViaAggregator && t.SpecifiedPremises {
+		t.Basis = append(t.Basis, Basis{"Notification 17/2017-Central Tax (Rate), as amended by 17/2021 and 08/2025", fmt.Sprintf("Section 9(5) does not cover a restaurant at specified premises. On orders through Swiggy, Zomato and the like you charge and pay the %s yourself, and may claim input tax credit. The operator does not pay that GST. It collects tax at source under s. 52 (0.5%% in total since 10 July 2024), which you claim in your cash ledger.", pct(p.SpecifiedRateBps))})
+	} else if b.SellsViaAggregator {
 		t.Basis = append(t.Basis, Basis{"CGST Act 2017, s. 9(5)", "On orders through an e-commerce operator (Swiggy, Zomato and the like) the operator, not the restaurant, pays the GST. Report those sales, but do not pay tax on them again."})
 	}
 	if b.ServesLiquor {

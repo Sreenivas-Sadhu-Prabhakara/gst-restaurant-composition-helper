@@ -68,6 +68,20 @@
               <option value="composition">Composition scheme (bill of supply)</option>
             </select>
           </div>
+          <div class="field"><label for="b-state">State you are registered in <span class="hint">sets the composition limit</span></label>
+            <select id="b-state">
+              <option value="">Not chosen (taken from the GSTIN if you gave one)</option>
+              <option value="12">Arunachal Pradesh</option>
+              <option value="14">Manipur</option>
+              <option value="17">Meghalaya</option>
+              <option value="15">Mizoram</option>
+              <option value="13">Nagaland</option>
+              <option value="11">Sikkim</option>
+              <option value="16">Tripura</option>
+              <option value="05">Uttarakhand</option>
+              <option value="other">Any other State or Union Territory</option>
+            </select>
+          </div>
           <div class="hotel-only">
             <div class="field"><label for="b-unit">Highest value of any room per day, last financial year <span class="hint">the specified-premises test</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="b-unit" inputmode="decimal"></div></div>
             <label class="check"><input type="checkbox" id="b-declared"> The hotel has declared itself specified premises for this year</label>
@@ -156,13 +170,36 @@
     </div>
     <div id="summary-out"></div>
     <h3 class="sub">Input tax credit for this month</h3>
-    <p class="hint">Only counts at the specified-premises rate. Enter what your GSTR-2B and books allow, including anything carried forward. At 5% the tool ignores it, because that rate is conditional on taking no credit.</p>
+    <p class="hint">These three boxes only count at the specified-premises rate. Enter what your GSTR-2B and books allow, including anything carried forward. At 5% the tool ignores them, because that rate is conditional on not taking this credit.</p>
     <form id="itc-form" novalidate>
       <div class="row3">
         <div class="field"><label for="i-cgst">CGST</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="i-cgst" inputmode="decimal"></div></div>
         <div class="field"><label for="i-sgst">SGST</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="i-sgst" inputmode="decimal"></div></div>
         <div class="field"><label for="i-igst">IGST</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="i-igst" inputmode="decimal"></div></div>
       </div>
+      <fieldset id="same-line" hidden>
+        <legend>Credit allowed at 5% since 1 November 2026</legend>
+        <p class="hint">Only for the same service bought in from another GST-registered supplier (Notification 06/2026-Central Tax (Rate)). Groceries, rent, gas, equipment and platform commission do not count. Enter bills with CGST and SGST only: a bill with IGST is not worked out here.</p>
+        <h4>Restaurant service bought from another restaurant, not one at specified premises</h4>
+        <div class="row3">
+          <div class="field"><label for="r-cgst">CGST it charged you</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="r-cgst" inputmode="decimal"></div></div>
+          <div class="field"><label for="r-sgst">SGST it charged you</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="r-sgst" inputmode="decimal"></div></div>
+          <div></div>
+        </div>
+        <h4>Outdoor catering bought from another caterer</h4>
+        <div class="row3">
+          <div class="field"><label for="k-value">Its price before tax</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="k-value" inputmode="decimal"></div></div>
+          <div class="field"><label for="k-cgst">CGST on the bill</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="k-cgst" inputmode="decimal"></div></div>
+          <div class="field"><label for="k-sgst">SGST on the bill</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="k-sgst" inputmode="decimal"></div></div>
+        </div>
+        <p class="hint">Enter the tax as billed. The tool caps it at 2.5% CGST and 2.5% SGST of the price. Leave out a bill that charged no GST.</p>
+        <h4>Left over from last month</h4>
+        <div class="row3">
+          <div class="field"><label for="o-cgst">CGST left over</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="o-cgst" inputmode="decimal"></div></div>
+          <div class="field"><label for="o-sgst">SGST left over</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="o-sgst" inputmode="decimal"></div></div>
+          <div></div>
+        </div>
+      </fieldset>
       <div class="btnrow">
         <button class="btn primary" type="submit">Save credit</button>
         <button class="btn ghost" type="button" id="i-clear">Clear this month's credit</button>
@@ -205,19 +242,19 @@
     <p class="hint">These change by notification. Every figure is yours to correct — check current rules on the GST portal or with your tax adviser, and the arithmetic follows what you set.</p>
     <form id="params-form" novalidate>
       <div class="row3">
-        <div class="field"><label for="p-std">Restaurant rate <span class="hint">%, no ITC</span></label><input type="text" id="p-std" inputmode="decimal"></div>
+        <div class="field"><label for="p-std">Restaurant rate <span class="hint">%, no general ITC</span></label><input type="text" id="p-std" inputmode="decimal"></div>
         <div class="field"><label for="p-spec">Specified-premises rate <span class="hint">%, with ITC</span></label><input type="text" id="p-spec" inputmode="decimal"></div>
         <div class="field"><label for="p-comp">Composition rate <span class="hint">% of turnover</span></label><input type="text" id="p-comp" inputmode="decimal"></div>
       </div>
       <div class="row3">
-        <div class="field"><label for="p-cthr">Composition threshold</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-cthr" inputmode="decimal"></div></div>
+        <div class="field"><label for="p-cthr">Composition threshold <span class="hint">most States</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-cthr" inputmode="decimal"></div></div>
         <div class="field"><label for="p-rthr">Registration threshold</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-rthr" inputmode="decimal"></div></div>
         <div class="field"><label for="p-unit">Specified-premises room value <span class="hint">per day</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-unit" inputmode="decimal"></div></div>
       </div>
       <div class="row3">
         <div class="field"><label for="p-opct">Other services, % of last year</label><input type="text" id="p-opct" inputmode="numeric"></div>
         <div class="field"><label for="p-ofloor">Other services floor</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-ofloor" inputmode="decimal"></div></div>
-        <div></div>
+        <div class="field"><label for="p-cthr8">Composition threshold <span class="hint">the eight lower-limit States</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="p-cthr8" inputmode="decimal"></div></div>
       </div>
       <div class="row3">
         <div class="field"><label for="p-g1">GSTR-1 due day</label><input type="text" id="p-g1" inputmode="numeric"></div>

@@ -23,13 +23,13 @@ type B2BRow struct {
 	Tax
 }
 
-// ECORow is the sales through one e-commerce operator, on which the operator
-// pays the tax.
+// ECORow is the sales through one e-commerce operator. The tax is the
+// restaurant's own, and is zero where the operator pays it under s. 9(5).
 type ECORow struct {
 	Operator string `json:"operator"`
 	GSTIN    string `json:"gstin"`
 	Entries  int    `json:"entries"`
-	Value    Paise  `json:"value"`
+	Tax
 }
 
 // Credit is input tax credit by head.
@@ -70,7 +70,8 @@ type Summary struct {
 	NonGST      Paise       `json:"nonGst"`
 	Composition Tax         `json:"composition"` // turnover and composition tax
 	Output      Tax         `json:"output"`      // all tax this business owes for the period
-	CreditTaken Credit      `json:"creditTaken"` // ITC entered for the period
+	CreditTaken Credit      `json:"creditTaken"` // ITC the period may use
+	CreditOld   Tax         `json:"creditOld"`   // the part of CreditTaken left over from last month, where entered apart
 	CreditUsed  Credit      `json:"creditUsed"`
 	CreditLeft  Credit      `json:"creditLeft"`
 	Cash        Tax         `json:"cash"` // to pay in cash (Value unused)
@@ -92,8 +93,8 @@ func PeriodFor(scheme Scheme, month time.Time) (from, to time.Time) {
 
 // Summarise works out the period containing month.
 func (r *Register) Summarise(month time.Time) Summary {
-	t := Determine(r.Business, r.Params)
-	from, to := PeriodFor(t.Scheme, month)
+	from, to := PeriodFor(r.Business.Scheme, month)
+	t := Determine(r.Business, r.Params, from)
 	s := Summary{
 		From: from.Format(time.DateOnly), To: to.Format(time.DateOnly), Treatment: t,
 		B2B: []B2BRow{}, ECO: []ECORow{}, Returns: []ReturnRow{}, Dues: []Due{}, Warnings: []string{},
@@ -114,11 +115,16 @@ func (r *Register) Summarise(month time.Time) Summary {
 		}
 		s.Entries++
 		value := valueOf(sale, t)
-		switch {
-		case sale.Category == Liquor:
+		if sale.Category == Liquor {
 			s.NonGST += value
 			liquorSeen = true
-		case sale.Channel == Aggregator:
+			continue
+		}
+		var line Tax
+		if t.Scheme != Composition && (sale.Channel != Aggregator || !t.OperatorPays) {
+			line = lineTax(sale, value, half, t.RateBps)
+		}
+		if sale.Channel == Aggregator {
 			key := sale.Aggregator + "\x00" + sale.AggregatorGSTIN
 			row := eco[key]
 			if row == nil {
@@ -126,16 +132,18 @@ func (r *Register) Summarise(month time.Time) Summary {
 				eco[key] = row
 			}
 			row.Entries++
-			row.Value += value
+			row.add(Tax{Value: value, CGST: line.CGST, SGST: line.SGST})
 			s.ECOTotal += value
-		case t.Scheme == Composition:
-			s.Composition.Value += value
-		default:
-			line := lineTax(sale, value, half, t.RateBps)
-			if sale.RecipientGSTIN == "" {
-				s.B2C.add(line)
+			if t.OperatorPays {
 				continue
 			}
+		}
+		switch {
+		case t.Scheme == Composition:
+			s.Composition.Value += value
+		case sale.RecipientGSTIN == "":
+			s.B2C.add(line)
+		default:
 			row := b2b[sale.RecipientGSTIN]
 			if row == nil {
 				row = &B2BRow{GSTIN: sale.RecipientGSTIN}
@@ -163,7 +171,9 @@ func (r *Register) Summarise(month time.Time) Summary {
 		if liquorSeen {
 			s.Warnings = append(s.Warnings, "Liquor sales are recorded in this quarter. A business making supplies outside GST cannot be under composition (CGST Act s. 10(2)(b)).")
 		}
-		if len(s.ECO) > 0 {
+		if len(s.ECO) > 0 && !t.OperatorPays {
+			s.Warnings = append(s.Warnings, "Aggregator sales are counted in composition turnover: s. 9(5) does not cover a restaurant at specified premises, so the operator does not pay the tax. Selling services through an operator that collects tax at source also bars composition (CGST Act s. 10(2)(d)). Speak to your tax adviser. "+oldAggregatorFigures)
+		} else if len(s.ECO) > 0 {
 			s.Warnings = append(s.Warnings, "Aggregator sales are left out of composition turnover because the operator pays the tax on them under s. 9(5). Confirm this treatment with your tax adviser.")
 		}
 		if len(r.itcIn(from, to)) > 0 {
@@ -174,20 +184,36 @@ func (r *Register) Summarise(month time.Time) Summary {
 		for _, row := range s.B2B {
 			s.Output.add(row.Tax)
 		}
-		for _, e := range r.itcIn(from, to) {
-			s.CreditTaken.CGST += e.CGST
-			s.CreditTaken.SGST += e.SGST
-			s.CreditTaken.IGST += e.IGST
+		if len(s.ECO) > 0 && !t.OperatorPays {
+			s.Warnings = append(s.Warnings, fmt.Sprintf("Aggregator sales of %s are taxed here at your own %s. Section 9(5) does not cover a restaurant at specified premises, so the operator does not pay this GST. %s", s.ECOTotal, pct(t.RateBps), oldAggregatorFigures))
 		}
-		if t.ITC {
-			s.CreditUsed, s.CreditLeft, s.Cash = SetOff(s.Output, s.CreditTaken)
-		} else {
-			s.Cash = s.Output
-			s.Cash.Value = 0
-			if s.CreditTaken != (Credit{}) {
-				s.Warnings = append(s.Warnings, fmt.Sprintf("Input tax credit is recorded for this month, but restaurant service at %s is taxed on condition that no credit is taken. It is ignored — do not claim it in GSTR-3B.", pct(t.RateBps)))
+		var general, sameLine Credit
+		var brought Tax
+		var overCap Paise
+		if entries := r.itcIn(from, to); len(entries) > 0 { // one a month, and the period is a month
+			e := entries[0]
+			general = Credit{CGST: e.CGST, SGST: e.SGST, IGST: e.IGST}
+			sameLine, overCap = e.SameLine.Allowed()
+			brought = e.SameLine.Brought
+		}
+		switch {
+		case t.ITC:
+			s.CreditTaken = general
+			if sameLine != (Credit{}) {
+				s.Warnings = append(s.Warnings, fmt.Sprintf("Credit on bought-in restaurant service or catering is recorded in its own boxes for this month and is not counted. At %s put it in the main credit boxes, without the 5%% cap.", pct(t.RateBps)))
 			}
+		case t.SameLineITC:
+			s.CreditTaken, s.CreditOld = sameLine, brought
+			if general != (Credit{}) {
+				s.Warnings = append(s.Warnings, fmt.Sprintf("General input tax credit is recorded for this month. At %s it is ignored — do not claim it in GSTR-3B. Only tax on bought-in restaurant service or outdoor catering counts. If some of this is for that, enter it in those boxes below.", pct(t.RateBps)))
+			}
+			if overCap > 0 {
+				s.Warnings = append(s.Warnings, fmt.Sprintf("%s of the tax on bought-in catering is above the cap of 2.5%% CGST and 2.5%% SGST. It is left out — do not claim it in GSTR-3B.", overCap))
+			}
+		case general != (Credit{}) || sameLine != (Credit{}):
+			s.Warnings = append(s.Warnings, fmt.Sprintf("Input tax credit is recorded for this month, but up to 31 October 2026 service at %s was taxed on condition that no credit is taken. It is ignored — do not claim it in GSTR-3B.", pct(t.RateBps)))
 		}
+		s.CreditUsed, s.CreditLeft, s.Cash = SetOff(s.Output, s.CreditTaken)
 	}
 	if s.Entries == 0 {
 		s.Warnings = append(s.Warnings, "No sales are recorded for this period. A nil return still has to be filed.")
@@ -250,6 +276,10 @@ func SetOff(out Tax, credit Credit) (used, left Credit, cash Tax) {
 	return used, left, cash
 }
 
+// oldAggregatorFigures tells an owner whose earlier months were worked out
+// wrongly by this tool that those figures were short.
+const oldAggregatorFigures = "Versions of this tool before 22 December 2026 left these sales out of your tax. If you filed on those figures, tax is still due: ask your tax adviser how to correct the return."
+
 const dueNote = "default due day, check current rules"
 
 func returnRows(s Summary) []ReturnRow {
@@ -258,7 +288,7 @@ func returnRows(s Summary) []ReturnRow {
 		rows = append(rows,
 			ReturnRow{Form: "CMP-08", Table: "Outward supplies", What: "Turnover for the quarter and composition tax on it", Tax: s.Composition},
 		)
-		if s.ECOTotal > 0 {
+		if s.ECOTotal > 0 && s.Treatment.OperatorPays {
 			rows = append(rows, ReturnRow{Form: "CMP-08", Table: "—", What: "Aggregator sales, tax paid by the operator under s. 9(5) — kept out of turnover above; confirm with your adviser", Tax: Tax{Value: s.ECOTotal}})
 		}
 		return rows
@@ -274,18 +304,28 @@ func returnRows(s Summary) []ReturnRow {
 	if s.NonGST > 0 {
 		rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "8 (non-GST)", What: "Alcoholic liquor, outside GST", Tax: Tax{Value: s.NonGST}})
 	}
-	if s.ECOTotal > 0 {
+	if s.ECOTotal > 0 && !s.Treatment.OperatorPays {
+		eco := Tax{Value: s.ECOTotal}
+		for _, row := range s.ECO {
+			eco.CGST += row.CGST
+			eco.SGST += row.SGST
+		}
+		rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "14 (through e-commerce, s. 52)", What: "Of the sales above, those through operators who collect tax at source — by operator GSTIN", Tax: eco})
+	} else if s.ECOTotal > 0 {
 		rows = append(rows, ReturnRow{Form: "GSTR-1", Table: "14 (through e-commerce, s. 9(5))", What: "Sales through operators who pay the tax — by operator GSTIN", Tax: Tax{Value: s.ECOTotal}})
 	}
 	rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "3.1(a)", What: "Outward taxable supplies", Tax: s.Output})
 	if s.NonGST > 0 {
 		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "3.1(e)", What: "Non-GST outward supplies", Tax: Tax{Value: s.NonGST}})
 	}
-	if s.ECOTotal > 0 {
+	if s.ECOTotal > 0 && s.Treatment.OperatorPays {
 		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "3.1.1(ii)", What: "Supplies through e-commerce operators on which they pay tax", Tax: Tax{Value: s.ECOTotal}})
 	}
 	if s.Treatment.ITC {
 		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "4(A)", What: "Input tax credit available (IGST is not shown in these columns: " + s.CreditTaken.IGST.String() + ")", Tax: Tax{CGST: s.CreditTaken.CGST, SGST: s.CreditTaken.SGST}})
+	}
+	if fresh := (Tax{CGST: s.CreditTaken.CGST - s.CreditOld.CGST, SGST: s.CreditTaken.SGST - s.CreditOld.SGST}); s.Treatment.SameLineITC && fresh != (Tax{}) {
+		rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "4(A)", What: "This month's input tax credit on bought-in restaurant service or outdoor catering, after the cap", Tax: fresh})
 	}
 	rows = append(rows, ReturnRow{Form: "GSTR-3B", Table: "6.1", What: "Tax paid in cash", Tax: s.Cash})
 	return rows

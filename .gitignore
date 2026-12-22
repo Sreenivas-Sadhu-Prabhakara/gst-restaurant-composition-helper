@@ -13,3 +13,6 @@
 *~
 .idea/
 .vscode/
+
+# the local gate's working files
+.tmp/

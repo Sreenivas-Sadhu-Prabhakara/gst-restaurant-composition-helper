@@ -45,7 +45,7 @@ func TestEndToEnd(t *testing.T) {
 
 	var st stateResponse
 	json.Unmarshal(call(t, s, "PUT", "/api/business",
-		`{"name":"Annapoorna Mess","kind":"standalone","scheme":"regular","prevFYTurnover":800000000,"sellsViaAggregator":true}`, http.StatusOK), &st)
+		`{"name":"Annapoorna Mess","kind":"standalone","scheme":"regular","state":"other","prevFYTurnover":800000000,"sellsViaAggregator":true}`, http.StatusOK), &st)
 	if st.Treatment.RateBps != 500 || !st.Eligibility.Eligible || st.Eligibility.FYLabel != "2026-27" {
 		t.Fatalf("state after business: %+v", st)
 	}
