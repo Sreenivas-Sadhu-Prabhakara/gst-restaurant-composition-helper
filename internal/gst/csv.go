@@ -118,8 +118,9 @@ func WriteSummaryCSV(w io.Writer, s Summary) error {
 		rows = append(rows, []string{"GSTR-1 detail", "B2B " + b.GSTIN, fmt.Sprintf("%d invoice(s)", b.Invoices), b.Value.Plain(), b.CGST.Plain(), b.SGST.Plain()})
 	}
 	for _, e := range s.ECO {
-		cgst, sgst := "", "" // the operator pays it
-		if !s.Treatment.OperatorPays {
+		// Empty where the operator pays it, or where it is part of the composition turnover above.
+		cgst, sgst := "", ""
+		if !s.Treatment.OperatorPays && s.Treatment.Scheme != Composition {
 			cgst, sgst = e.CGST.Plain(), e.SGST.Plain()
 		}
 		rows = append(rows, []string{"GSTR-1 detail", "ECO " + e.GSTIN, e.Operator, e.Value.Plain(), cgst, sgst})

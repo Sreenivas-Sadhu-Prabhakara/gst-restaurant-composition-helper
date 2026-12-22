@@ -7,6 +7,8 @@
 p.hint { font-size: .85rem; color: var(--ink-3); max-width: 72ch; margin: 0 0 12px; }
 .empty { font-size: .9rem; color: var(--ink-3); }
 
+[hidden] { display: none !important; } /* a display rule on .row3 or .btn would show it again */
+
 .flash { font-size: .88rem; border-radius: 8px; padding: 10px 14px; margin: 0 0 16px;
   border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); }
 .flash[data-level="bad"] { border-left: 3px solid var(--bad); color: var(--bad); }
@@ -30,6 +32,16 @@ a.btn:hover { text-decoration: none; }
 .tablewrap { overflow-x: auto; margin-top: 16px; }
 .breakdown td button { font: inherit; font-size: .78rem; cursor: pointer; padding: 4px 8px; border-radius: 6px;
   border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); margin-left: 4px; }
+
+@media (max-width: 640px) {
+  .stack, .stack tbody, .stack tr, .stack td { display: block; }
+  .stack tr:not(:has(td)) { display: none; }
+  .stack thead { display: none; }
+  .stack tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .stack td, .stack td.num { display: flex; gap: 12px; justify-content: space-between; text-align: right; padding: 3px 0; border: 0; overflow-wrap: anywhere; }
+  .breakdown:not(.stack) td.num { font-size: .78rem; }
+  .stack td::before { content: attr(data-label); flex: 0 0 34%; text-align: left; font-family: var(--sans); color: var(--ink-2); }
+}
 
 ul.basis { padding-left: 18px; margin: 10px 0; }
 ul.basis li { font-size: .88rem; color: var(--ink-2); margin: 6px 0; }

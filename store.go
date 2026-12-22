@@ -44,7 +44,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("could not read the data file %s: %w", absolute, err)
 	}
 	if len(raw) == 0 {
-		return s, nil
+		return nil, fmt.Errorf("the data file %s is empty. If it held your register, put your backup copy in its place. If not, delete it and start again", absolute)
 	}
 	loaded := gst.New()
 	if err := json.Unmarshal(raw, loaded); err != nil {

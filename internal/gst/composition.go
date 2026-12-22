@@ -2,6 +2,7 @@ package gst
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -56,10 +57,11 @@ func CheckComposition(b Business, p Params, fyToDate Paise, fyLabel string, on t
 	limit, lowerState, known := CompositionLimit(b, p)
 	turnover := max(b.PrevFYTurnover, fyToDate)
 	add(Check{
-		Rule:   "CGST Act 2017, s. 10(1)",
-		Test:   fmt.Sprintf("Aggregate turnover last financial year not above %s", limit),
-		Pass:   b.PrevFYTurnover <= limit,
-		Detail: fmt.Sprintf("You entered %s for last year.", b.PrevFYTurnover),
+		Rule: "CGST Act 2017, s. 10(1)",
+		Test: fmt.Sprintf("Aggregate turnover last financial year not above %s", limit),
+		Pass: b.PrevFYTurnover <= limit,
+		Detail: fmt.Sprintf("You entered %s for last year.", b.PrevFYTurnover) +
+			ternary(known, "", fmt.Sprintf(" No State is chosen, so this is the limit of most States. In eight States it is %s.", p.CompositionThresholdSpecial)),
 	})
 	if lowerState != "" {
 		detail := fmt.Sprintf("The limit is %s in %s, not the %s of most States.", limit, lowerState, p.CompositionThreshold)
@@ -118,11 +120,19 @@ func CheckComposition(b Business, p Params, fyToDate Paise, fyLabel string, on t
 		})
 	}
 
+	state, threshold := b.homeState(), p.RegistrationThreshold
+	if slices.Contains(lowRegistrationStates, state) {
+		threshold = min(threshold, lowRegistrationThreshold)
+	}
 	switch {
-	case b.PrevFYTurnover <= p.RegistrationThreshold:
-		e.RegistrationNote = fmt.Sprintf("Last year's turnover of %s is within the %s registration threshold for a supplier of services (CGST Act s. 22; lower in special category States — check current rules). You may not need to register at all, unless another rule makes registration compulsory.", b.PrevFYTurnover, p.RegistrationThreshold)
+	case b.PrevFYTurnover > threshold:
+		e.RegistrationNote = fmt.Sprintf("Last year's turnover of %s is above the %s registration threshold (CGST Act s. 22), so registration is required.", b.PrevFYTurnover, threshold)
+	case fyToDate > threshold:
+		e.RegistrationNote = fmt.Sprintf("This year's turnover in your sales register, %s, is above the %s registration threshold (CGST Act s. 22), so registration is required.", fyToDate, threshold)
+	case state == "" && b.PrevFYTurnover > lowRegistrationThreshold:
+		e.RegistrationNote = fmt.Sprintf("Last year's turnover of %s is within the %s registration threshold of most States, but above the %s one of Manipur, Mizoram, Nagaland and Tripura (CGST Act s. 22). Choose your State above to see which applies.", b.PrevFYTurnover, threshold, lowRegistrationThreshold)
 	default:
-		e.RegistrationNote = fmt.Sprintf("Last year's turnover of %s is above the %s registration threshold (CGST Act s. 22), so registration is required.", b.PrevFYTurnover, p.RegistrationThreshold)
+		e.RegistrationNote = fmt.Sprintf("Last year's turnover of %s is within the %s registration threshold for a supplier of services (CGST Act s. 22; check current rules). You may not need to register at all, unless another rule makes registration compulsory.", b.PrevFYTurnover, threshold)
 	}
 
 	if e.NeedsState {

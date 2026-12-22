@@ -108,6 +108,10 @@ func (r *Register) Summarise(month time.Time) Summary {
 	b2b := map[string]*B2BRow{}
 	eco := map[string]*ECORow{}
 	liquorSeen := false
+	// What this business supplies, for the credit allowed at 5%: it is only for
+	// buying in the same service as the one supplied.
+	sellsCatering := r.Business.Kind == OutdoorCatering
+	sellsRestaurant := !sellsCatering
 	for _, sale := range r.Sales {
 		day, err := ParseDay(sale.Date)
 		if err != nil || day.Before(from) || day.After(to) {
@@ -119,6 +123,11 @@ func (r *Register) Summarise(month time.Time) Summary {
 			s.NonGST += value
 			liquorSeen = true
 			continue
+		}
+		if sale.Channel == Catering {
+			sellsCatering = true
+		} else {
+			sellsRestaurant = true
 		}
 		var line Tax
 		if t.Scheme != Composition && (sale.Channel != Aggregator || !t.OperatorPays) {
@@ -172,7 +181,7 @@ func (r *Register) Summarise(month time.Time) Summary {
 			s.Warnings = append(s.Warnings, "Liquor sales are recorded in this quarter. A business making supplies outside GST cannot be under composition (CGST Act s. 10(2)(b)).")
 		}
 		if len(s.ECO) > 0 && !t.OperatorPays {
-			s.Warnings = append(s.Warnings, "Aggregator sales are counted in composition turnover: s. 9(5) does not cover a restaurant at specified premises, so the operator does not pay the tax. Selling services through an operator that collects tax at source also bars composition (CGST Act s. 10(2)(d)). Speak to your tax adviser. "+oldAggregatorFigures)
+			s.Warnings = append(s.Warnings, "Aggregator sales are counted in composition turnover: s. 9(5) does not cover a restaurant at specified premises, so the operator does not pay the tax. Selling services through an operator that collects tax at source also bars composition (CGST Act s. 10(2)(d)). Speak to your tax adviser."+oldAggregatorFigures(to))
 		} else if len(s.ECO) > 0 {
 			s.Warnings = append(s.Warnings, "Aggregator sales are left out of composition turnover because the operator pays the tax on them under s. 9(5). Confirm this treatment with your tax adviser.")
 		}
@@ -185,7 +194,7 @@ func (r *Register) Summarise(month time.Time) Summary {
 			s.Output.add(row.Tax)
 		}
 		if len(s.ECO) > 0 && !t.OperatorPays {
-			s.Warnings = append(s.Warnings, fmt.Sprintf("Aggregator sales of %s are taxed here at your own %s. Section 9(5) does not cover a restaurant at specified premises, so the operator does not pay this GST. %s", s.ECOTotal, pct(t.RateBps), oldAggregatorFigures))
+			s.Warnings = append(s.Warnings, fmt.Sprintf("Aggregator sales of %s are taxed here at your own %s. Section 9(5) does not cover a restaurant at specified premises, so the operator does not pay this GST.%s", s.ECOTotal, pct(t.RateBps), oldAggregatorFigures(to)))
 		}
 		var general, sameLine Credit
 		var brought Tax
@@ -193,6 +202,16 @@ func (r *Register) Summarise(month time.Time) Summary {
 		if entries := r.itcIn(from, to); len(entries) > 0 { // one a month, and the period is a month
 			e := entries[0]
 			general = Credit{CGST: e.CGST, SGST: e.SGST, IGST: e.IGST}
+			if t.SameLineITC {
+				if out := e.SameLine.Catering.CGST + e.SameLine.Catering.SGST; out > 0 && !sellsCatering {
+					s.Warnings = append(s.Warnings, fmt.Sprintf("Credit of %s on bought-in catering is left out. Only a business that supplies outdoor catering itself may take it, and no sale this month is on the Catering channel. If the event is in a later month, enter this credit in that month.", out))
+					e.SameLine.Catering = Tax{}
+				}
+				if out := e.SameLine.Restaurant.CGST + e.SameLine.Restaurant.SGST; out > 0 && !sellsRestaurant {
+					s.Warnings = append(s.Warnings, fmt.Sprintf("Credit of %s on bought-in restaurant service is left out. Only a business that supplies restaurant service itself may take it, and every sale this month is catering.", out))
+					e.SameLine.Restaurant = Tax{}
+				}
+			}
 			sameLine, overCap = e.SameLine.Allowed()
 			brought = e.SameLine.Brought
 		}
@@ -214,6 +233,12 @@ func (r *Register) Summarise(month time.Time) Summary {
 			s.Warnings = append(s.Warnings, fmt.Sprintf("Input tax credit is recorded for this month, but up to 31 October 2026 service at %s was taxed on condition that no credit is taken. It is ignored — do not claim it in GSTR-3B.", pct(t.RateBps)))
 		}
 		s.CreditUsed, s.CreditLeft, s.Cash = SetOff(s.Output, s.CreditTaken)
+	}
+	if len(s.ECO) > 0 && t.OperatorPays && r.Business.Kind == OutdoorCatering {
+		s.Warnings = append(s.Warnings, cateringOnPlatform)
+	}
+	if len(s.ECO) > 0 && t.OperatorPays && to.Before(operatorPaysFrom) {
+		s.Warnings = append(s.Warnings, "Operators have paid the GST on restaurant service only since 1 January 2022. For this period the restaurant owed it, and the figures here leave it out.")
 	}
 	if s.Entries == 0 {
 		s.Warnings = append(s.Warnings, "No sales are recorded for this period. A nil return still has to be filed.")
@@ -276,9 +301,19 @@ func SetOff(out Tax, credit Credit) (used, left Credit, cash Tax) {
 	return used, left, cash
 }
 
+// operatorPaysFrom is the day s. 9(5) began to cover restaurant service:
+// Notification 17/2021-Central Tax (Rate).
+var operatorPaysFrom = time.Date(2022, time.January, 1, 0, 0, 0, 0, time.UTC)
+
 // oldAggregatorFigures tells an owner whose earlier months were worked out
-// wrongly by this tool that those figures were short.
-const oldAggregatorFigures = "Versions of this tool before 22 December 2026 left these sales out of your tax. If you filed on those figures, tax is still due: ask your tax adviser how to correct the return."
+// wrongly by this tool that those figures were short. A period still open when
+// this was put right cannot have been filed on them.
+func oldAggregatorFigures(to time.Time) string {
+	if !to.Before(time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)) {
+		return ""
+	}
+	return " Versions of this tool before 22 December 2026 left these sales out of your tax. If you filed on those figures, tax is still due: ask your tax adviser how to correct the return."
+}
 
 const dueNote = "default due day, check current rules"
 

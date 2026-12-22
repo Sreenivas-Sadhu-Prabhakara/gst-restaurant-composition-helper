@@ -27,6 +27,13 @@ var lowerLimitStates = map[string]string{
 	"14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya",
 }
 
+// lowRegistrationStates are the special category States of CGST Act s. 22, where
+// a business must register above lowRegistrationThreshold.
+// https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter6/section22_v1.00.html
+var lowRegistrationStates = []string{"13", "14", "15", "16"} // Nagaland, Manipur, Mizoram, Tripura
+
+const lowRegistrationThreshold = Paise(10_00_000 * 100)
+
 // Params are every rate, threshold and due day the tool uses. Each one has a
 // default below and each one is editable in the tool, because rates and
 // thresholds are changed by notification and the owner must be able to follow
@@ -47,8 +54,8 @@ type Params struct {
 	// for a business registered in one of lowerLimitStates.
 	CompositionThreshold        Paise `json:"compositionThreshold"`
 	CompositionThresholdSpecial Paise `json:"compositionThresholdSpecial"`
-	// Registration threshold for a supplier of services. ₹20 lakh; ₹10 lakh
-	// in special category states — check current rules.
+	// Registration threshold for a supplier of services: ₹20 lakh, except in
+	// lowRegistrationStates.
 	RegistrationThreshold Paise `json:"registrationThreshold"`
 	// Specified premises: a hotel where the value of supply of any unit of
 	// accommodation in the preceding financial year exceeded this per day.

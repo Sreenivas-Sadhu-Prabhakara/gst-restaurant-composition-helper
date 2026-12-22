@@ -154,4 +154,8 @@ func TestOpenStoreRejectsCorruptFile(t *testing.T) {
 	if _, err := OpenStore(path); err == nil {
 		t.Error("a corrupt data file must not be silently replaced")
 	}
+	os.WriteFile(path, nil, 0o600)
+	if _, err := OpenStore(path); err == nil {
+		t.Error("an empty data file is a lost register, not a new one")
+	}
 }

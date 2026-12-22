@@ -15,6 +15,15 @@
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
   function byId(id) { return document.getElementById(id); }
 
+  // On a phone each row stands on its own, so every cell carries its column's name.
+  function stack(table) {
+    var heads = table.querySelectorAll("th");
+    table.classList.add("stack");
+    table.querySelectorAll("tr").forEach(function (tr) {
+      tr.querySelectorAll("td").forEach(function (td, i) { td.setAttribute("data-label", heads[i].textContent); });
+    });
+  }
+
   function flash(message, level) {
     var box = byId("flash");
     box.textContent = message || "";
@@ -112,6 +121,7 @@
     renderEligibility(s.eligibility);
     renderSales(s.sales);
     fillParams(s.params);
+    if (!byId("s-date").value) byId("s-date").value = s.today;
     if (!byId("m-month").value) byId("m-month").value = s.today.slice(0, 7);
   }
 
@@ -178,7 +188,7 @@
     var table = el("table", "breakdown");
     [["Document to issue", t.document],
      ["Charge GST to the customer", t.collectTax ? "Yes — half CGST, half SGST" : "No"],
-     ["Input tax credit", t.itc ? "Yes" : t.sameLineItc ? "Only on bought-in restaurant service or outdoor catering" : "No"],
+     ["Input tax credit", t.itc ? "Yes" : t.sameLineItc ? "Only on the same service bought in from another supplier" : "No"],
      ["Specified premises", t.specifiedPremises ? "Yes" : "No"]].forEach(function (r) {
       var tr = el("tr"); tr.appendChild(el("td", null, r[0])); tr.appendChild(el("td", null, r[1])); table.appendChild(tr);
     });
@@ -196,7 +206,7 @@
     out.appendChild(head);
     var wrap = el("div", "tablewrap"), table = el("table", "breakdown");
     wrap.tabIndex = 0;
-    var hr = el("tr"); ["", "Condition", "Rule", "What the tool saw"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    var hr = el("tr"); ["Met?", "Condition", "Rule", "What the tool saw"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
     table.appendChild(hr);
     e.checks.forEach(function (c) {
       var tr = el("tr");
@@ -207,6 +217,7 @@
       tr.appendChild(el("td", null, c.detail));
       table.appendChild(tr);
     });
+    stack(table);
     wrap.appendChild(table);
     out.appendChild(wrap);
     out.appendChild(el("p", "warn", e.registrationNote));
@@ -284,7 +295,7 @@
       tr.appendChild(el("td", null, s.category === "liquor" ? "Liquor (non-GST)" : "Food"));
       tr.appendChild(el("td", "num", money(s.amount)));
       tr.appendChild(el("td", null, s.taxInclusive ? "Included" : "Before GST"));
-      tr.appendChild(el("td", null, s.aggregator ? s.aggregator + (s.aggregatorGstin ? " · " + s.aggregatorGstin : "") : (s.recipientGstin || "")));
+      tr.appendChild(el("td", null, s.aggregator ? s.aggregator + (s.aggregatorGstin ? " · " + s.aggregatorGstin : "") + (s.recipientGstin ? " · customer " + s.recipientGstin : "") : (s.recipientGstin || "")));
       var td = el("td");
       var edit = el("button", null, "Edit"); edit.type = "button";
       edit.setAttribute("aria-label", "Edit the sale on " + s.date);
@@ -299,6 +310,7 @@
       tr.appendChild(td);
       body.appendChild(tr);
     });
+    stack(byId("sales-table"));
   }
 
   byId("sale-form").addEventListener("submit", function (e) {
@@ -352,6 +364,7 @@
     box.appendChild(el("div", "k", "To pay in cash for " + s.period));
     box.appendChild(el("div", "v", money(s.cash.cgst + s.cash.sgst)));
     box.appendChild(el("div", "sub", "CGST " + money(s.cash.cgst) + " · SGST " + money(s.cash.sgst) + " · " + s.entries + " register line(s) from " + s.from + " to " + s.to));
+    box.appendChild(el("div", "sub", "Worked out as: " + s.treatment.headline + "."));
     out.appendChild(box);
     s.warnings.forEach(function (w) { out.appendChild(el("p", "warn", w)); });
 
@@ -366,9 +379,12 @@
       tr.appendChild(el("td", null, r.form));
       tr.appendChild(el("td", null, r.table));
       tr.appendChild(el("td", null, r.what));
-      [r.value, r.cgst, r.sgst].forEach(function (v) { tr.appendChild(el("td", "num", money(v))); });
+      // the credit and cash rows are tax only: "₹0.00" as their value reads as nothing to pay
+      tr.appendChild(el("td", "num", r.value || !(r.cgst + r.sgst) ? money(r.value) : "—"));
+      [r.cgst, r.sgst].forEach(function (v) { tr.appendChild(el("td", "num", money(v))); });
       table.appendChild(tr);
     });
+    stack(table);
     wrap.appendChild(table);
     out.appendChild(wrap);
     out.appendChild(el("p", "hint", "Table numbers follow the forms as this tool understands them — check the current form on the portal before you copy a figure across."));
@@ -387,7 +403,7 @@
         var tr = el("tr");
         tr.appendChild(el("td", null, "Operator " + e.operator + (e.gstin ? " · " + e.gstin : " · GSTIN not entered")));
         tr.appendChild(el("td", "num", money(e.value)));
-        tr.appendChild(el("td", "num", s.treatment.operatorPays ? "tax paid by operator" : money(e.cgst + e.sgst) + " tax, yours to pay"));
+        tr.appendChild(el("td", "num", s.treatment.operatorPays ? "tax paid by operator" : s.treatment.scheme === "composition" ? "counted in your turnover" : money(e.cgst + e.sgst) + " tax, yours to pay"));
         d.appendChild(tr);
       });
       out.appendChild(d);
@@ -507,7 +523,6 @@
 
   /* ---------- start ---------- */
 
-  byId("s-date").value = new Date().toISOString().slice(0, 10);
   toggleAgg();
   load();
 })();

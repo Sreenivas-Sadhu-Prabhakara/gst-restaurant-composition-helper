@@ -166,3 +166,83 @@ func TestCompositionLimitByState(t *testing.T) {
 		}
 	}
 }
+
+// The credit at 5% is only for the same service as the one supplied, so a
+// restaurant that does no catering cannot take the catering credit.
+func TestSameLineCreditNeedsTheSameLineOfBusiness(t *testing.T) {
+	bills := SameLine{
+		Restaurant: Tax{CGST: Rupees(100), SGST: Rupees(100)},
+		Catering:   Tax{Value: Rupees(60_000), CGST: Rupees(5_400), SGST: Rupees(5_400)},
+	}
+	const restaurantOnly, cateringOnly, both = 100, 1_500, 1_600
+	for _, c := range []struct {
+		kind     Kind
+		channels []Channel
+		want     int64
+	}{
+		{Standalone, []Channel{DineIn}, restaurantOnly},
+		{Standalone, nil, restaurantOnly},
+		{Standalone, []Channel{DineIn, Catering}, both},
+		{OutdoorCatering, []Channel{Catering}, cateringOnly},
+		{OutdoorCatering, []Channel{Catering, Takeaway}, both},
+	} {
+		r := New()
+		r.Business = Business{Kind: c.kind, Scheme: Regular}
+		for _, ch := range c.channels {
+			mustPut(t, r, Sale{Date: "2026-11-01", Channel: ch, Amount: Rupees(1_00_000)})
+		}
+		if _, err := r.PutITC(ITCEntry{Month: "2026-11", SameLine: bills}); err != nil {
+			t.Fatal(err)
+		}
+		s := r.Summarise(mustMonth(t, "2026-11"))
+		if s.CreditTaken != (Credit{CGST: Rupees(c.want), SGST: Rupees(c.want)}) {
+			t.Errorf("%s %v: credit %+v, want %d a head", c.kind, c.channels, s.CreditTaken, c.want)
+		}
+		if left := anyContains(s.Warnings, "is left out. Only a business"); left != (c.want != both) {
+			t.Errorf("%s %v: warnings %v", c.kind, c.channels, s.Warnings)
+		}
+		if r.ITC[0].SameLine != bills {
+			t.Error("the entry itself must stay as typed")
+		}
+	}
+}
+
+func TestCateringThroughAPlatformIsNotRestaurantService(t *testing.T) {
+	r := New()
+	r.Business = Business{Kind: OutdoorCatering, Scheme: Regular, SellsViaAggregator: true}
+	mustPut(t, r, Sale{Date: "2026-11-05", Channel: Aggregator, Aggregator: "Zomato", Amount: Rupees(10_000)})
+	if !anyContains(Determine(r.Business, r.Params, today).Warnings, "Catering channel") || !anyContains(r.Summarise(mustMonth(t, "2026-11")).Warnings, "Catering channel") {
+		t.Error("a caterer must be told that s. 9(5) does not cover catering")
+	}
+	r.Business.Kind = Standalone
+	if anyContains(r.Summarise(mustMonth(t, "2026-11")).Warnings, "Catering channel") {
+		t.Error("a restaurant need not be")
+	}
+}
+
+func TestAggregatorWarningsByPeriod(t *testing.T) {
+	r := New()
+	r.Business = Business{Kind: HotelRestaurant, Scheme: Regular, DeclaredSpecified: true}
+	for _, day := range []string{"2021-12-31", "2022-01-01", "2026-11-30", "2026-12-31"} {
+		mustPut(t, r, Sale{Date: day, Channel: Aggregator, Aggregator: "Zomato", Amount: Rupees(10_000)})
+	}
+	// only a month that could have been filed on the old figures says so
+	for month, want := range map[string]bool{"2026-11": true, "2026-12": false} {
+		if got := anyContains(r.Summarise(mustMonth(t, month)).Warnings, "If you filed on those figures"); got != want {
+			t.Errorf("%s: %v", month, got)
+		}
+	}
+	// under composition the tax is in the turnover, not beside the operator
+	r.Business.Scheme = Composition
+	var out strings.Builder
+	if err := WriteSummaryCSV(&out, r.Summarise(mustMonth(t, "2026-11"))); err != nil || !strings.Contains(out.String(), "Zomato,20000.00,,\n") {
+		t.Errorf("%v %s", err, out.String())
+	}
+	// s. 9(5) covers restaurant service from 1 January 2022
+	r.Business = Business{Kind: Standalone, Scheme: Regular}
+	for month, want := range map[string]bool{"2021-12": true, "2022-01": false} {
+		if got := anyContains(r.Summarise(mustMonth(t, month)).Warnings, "only since 1 January 2022"); got != want {
+			t.Errorf("%s: %v", month, got)
+		}
+	}
+}

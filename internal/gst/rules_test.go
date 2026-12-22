@@ -222,13 +222,24 @@ func TestCompareSchemes(t *testing.T) {
 }
 
 func TestRegistrationNote(t *testing.T) {
-	e := CheckComposition(Business{PrevFYTurnover: Rupees(15_00_000)}, DefaultParams(), 0, "", today)
-	if !strings.Contains(e.RegistrationNote, "may not need to register") {
-		t.Error(e.RegistrationNote)
-	}
-	e = CheckComposition(Business{PrevFYTurnover: Rupees(25_00_000)}, DefaultParams(), 0, "", today)
-	if !strings.Contains(e.RegistrationNote, "required") {
-		t.Error(e.RegistrationNote)
+	for _, c := range []struct {
+		state    string
+		prev, fy Paise
+		want     string
+	}{
+		{OtherState, Rupees(20_00_000), 0, "may not need to register"},
+		{OtherState, Rupees(20_00_001), 0, "registration is required"},
+		{"13", Rupees(10_00_000), 0, "may not need to register"}, // Nagaland: ₹10 lakh
+		{"13", Rupees(10_00_001), 0, "above the ₹10,00,000.00 registration threshold"},
+		{"11", Rupees(15_00_000), 0, "may not need to register"}, // Sikkim: lower composition limit only
+		{"", Rupees(10_00_000), 0, "may not need to register"},
+		{"", Rupees(15_00_000), 0, "Choose your State"},
+		{OtherState, 0, Rupees(20_00_001), "This year's turnover"}, // a new business
+	} {
+		e := CheckComposition(Business{State: c.state, PrevFYTurnover: c.prev}, DefaultParams(), c.fy, "", today)
+		if !strings.Contains(e.RegistrationNote, c.want) {
+			t.Errorf("%+v: %s", c, e.RegistrationNote)
+		}
 	}
 }
 

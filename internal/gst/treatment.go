@@ -66,13 +66,18 @@ func stateOf(gstin string) string {
 	return OtherState
 }
 
+// homeState is the State answer: as chosen, else from the GSTIN, else empty.
+func (b Business) homeState() string {
+	if b.State != "" {
+		return b.State
+	}
+	return stateOf(b.GSTIN)
+}
+
 // CompositionLimit is the turnover limit for this business, the name of the
 // lower-limit State it is in (if it is in one), and whether the State is known.
 func CompositionLimit(b Business, p Params) (limit Paise, lowerState string, known bool) {
-	state := b.State
-	if state == "" {
-		state = stateOf(b.GSTIN)
-	}
+	state := b.homeState()
 	if name, lower := lowerLimitStates[state]; lower {
 		return p.CompositionThresholdSpecial, name, true
 	}
@@ -176,6 +181,11 @@ type Treatment struct {
 	Warnings          []string `json:"warnings"`
 }
 
+// cateringOnPlatform is said to a caterer who sells through an operator: s. 9(5)
+// names restaurant service, and Notification 11/2017-CT(Rate), para 4 (xxxii)
+// and (xxxiii), defines outdoor catering apart from it.
+const cateringOnPlatform = "The operator pays the GST only on restaurant service, such as meals ordered for delivery. Catering for an event booked through a platform is outdoor catering, so you pay that GST yourself. Enter it on the Catering channel, not Aggregator."
+
 // SpecifiedPremises reports whether a hotel restaurant is in "specified
 // premises": the value test on the preceding year's accommodation, or the
 // hotel's own declaration. Only a hotel restaurant can be.
@@ -193,6 +203,9 @@ func Determine(b Business, p Params, on time.Time) Treatment {
 	t.OperatorPays = !t.SpecifiedPremises
 	if t.OperatorPays {
 		t.ECORateBps = p.StandardRateBps
+		if b.SellsViaAggregator && b.Kind == OutdoorCatering {
+			t.Warnings = append(t.Warnings, cateringOnPlatform)
+		}
 	}
 
 	if b.Scheme == Composition {
@@ -245,7 +258,7 @@ func Determine(b Business, p Params, on time.Time) Treatment {
 		}
 	}
 	if t.SameLineITC {
-		t.Basis = append(t.Basis, Basis{"Notification 06/2026-Central Tax (Rate), from 1 November 2026", "Two credits are now allowed at 5%: tax on restaurant service bought from another restaurant that is not at specified premises, and tax on outdoor catering bought from another caterer, up to 2.5% CGST and 2.5% SGST of its price. Credit on everything else (groceries, rent, gas, equipment, platform commission) stays barred. Up to 31 October 2026 no credit at all was allowed."})
+		t.Basis = append(t.Basis, Basis{"Notification 06/2026-Central Tax (Rate), from 1 November 2026", "Credit is now allowed at 5% on the same service as the one you supply. For restaurant service: tax on restaurant service bought from another restaurant that is not at specified premises. For outdoor catering: tax on outdoor catering bought from another caterer, up to 2.5% CGST and 2.5% SGST of its price. Credit on everything else (groceries, rent, gas, equipment, platform commission) stays barred. Up to 31 October 2026 no credit at all was allowed."})
 	}
 	t.Basis = append(t.Basis, Basis{"Since 15 November 2017", "Air-conditioning no longer changes the rate. An AC restaurant outside specified premises charges the same as a non-AC one."})
 	if b.SellsViaAggregator && t.SpecifiedPremises {

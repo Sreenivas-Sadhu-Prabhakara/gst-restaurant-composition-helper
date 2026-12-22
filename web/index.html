@@ -85,6 +85,7 @@
           <div class="hotel-only">
             <div class="field"><label for="b-unit">Highest value of any room per day, last financial year <span class="hint">the specified-premises test</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="b-unit" inputmode="decimal"></div></div>
             <label class="check"><input type="checkbox" id="b-declared"> The hotel has declared itself specified premises for this year</label>
+            <p class="hint">The test is made afresh each financial year, but these two answers are used for every month. Set them back before you open a month of an earlier year.</p>
           </div>
           <div class="row2">
             <div class="field"><label for="b-prev">Turnover last financial year <span class="hint">all India, same PAN</span></label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="b-prev" inputmode="decimal"></div></div>
@@ -110,7 +111,7 @@
   <!-- ───────── sales ───────── -->
   <section class="card panel" id="panel-sales" hidden>
     <h2>Sales register</h2>
-    <p class="hint">One line per day per channel from your billing machine is enough — or one line per invoice for a business customer who gives you a GSTIN. Aggregator sales go in from the operator's statement.</p>
+    <p class="hint">One line per day per channel from your billing machine is enough — or one line per invoice for a business customer who gives you a GSTIN. Aggregator sales go in from the operator's statement. An event you catered goes on the Catering channel, even if it was booked through a platform.</p>
     <form id="sale-form" novalidate>
       <input type="hidden" id="s-id">
       <div class="row3">
@@ -179,7 +180,7 @@
       </div>
       <fieldset id="same-line" hidden>
         <legend>Credit allowed at 5% since 1 November 2026</legend>
-        <p class="hint">Only for the same service bought in from another GST-registered supplier (Notification 06/2026-Central Tax (Rate)). Groceries, rent, gas, equipment and platform commission do not count. Enter bills with CGST and SGST only: a bill with IGST is not worked out here.</p>
+        <p class="hint">Only for the same service as the one you supply, bought in from another GST-registered supplier (Notification 06/2026-Central Tax (Rate)). The catering boxes count only in a month with a sale on the Catering channel, or if your business is outdoor catering. Groceries, rent, gas, equipment and platform commission do not count. Enter bills with CGST and SGST only: a bill with IGST is not worked out here.</p>
         <h4>Restaurant service bought from another restaurant, not one at specified premises</h4>
         <div class="row3">
           <div class="field"><label for="r-cgst">CGST it charged you</label><div class="inp has-pre"><span class="pre">₹</span><input type="text" id="r-cgst" inputmode="decimal"></div></div>
